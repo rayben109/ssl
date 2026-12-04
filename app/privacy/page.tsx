@@ -1,5 +1,6 @@
 import { Footer } from '@/components/ssl/footer';
 import { Navbar } from '@/components/ssl/navbar';
+import { siteConfig } from '@/lib/site-config';
 import { Metadata } from 'next';
 
 export const metadata: Metadata = {
@@ -23,7 +24,7 @@ export default function PrivacyPage() {
         1. Information We Collect
       </h2>
       <p>
-        When you use the Codeeit SSL Generator, we may process information such
+        When you use the {siteConfig.name} Generator, we may process information such
         as domain names, DNS records, certificate metadata, and technical
         information required to generate, validate, or manage SSL/TLS
         certificates. We only collect information necessary to provide and
@@ -142,7 +143,7 @@ export default function PrivacyPage() {
 
       <p>
         If you have any questions about this Privacy Policy or our privacy
-        practices, please contact the Codeeit team through our official support
+        practices, please contact the {siteConfig.company} team through our official support
         channels.
       </p>
     </div>

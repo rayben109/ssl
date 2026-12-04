@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { motion } from "framer-motion"
 import {
   Search,
@@ -15,23 +15,34 @@ import {
   AlertTriangle,
   Fingerprint,
   FileCode,
+  KeyRound,
+  Server,
+  Globe,
+  CalendarCheck,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
+import { normalizeDomain } from "@/lib/domain"
 
 interface SSLData {
   status: "valid" | "expired" | "invalid"
   issuer: string
+  subject: string
+  validFrom: string
   expiryDate: string
   daysRemaining: number
   tlsVersion: string
   grade: string
   serialNumber: string
   signatureAlgorithm: string
+  keyInfo: string
+  hostnameMatch: boolean
+  ipAddress: string
   subjectAlternativeNames: string[]
+  warnings: string[]
   error?: string
 }
 
@@ -47,19 +58,14 @@ export function SSLCheckerSection() {
   const [isChecking, setIsChecking] = useState(false)
   const [result, setResult] = useState<{ domain: string; ssl: SSLData } | null>(null)
 
-  // Clean domain input before submitting
-  const sanitizeDomain = (rawInput: string) => {
-    return rawInput
-      .trim()
-      .toLowerCase()
-      .replace(/^(https?:\/\/)?(www\.)?/, "")
-      .replace(/\/.*$/, "")
-  }
+  // Clean domain input before submitting ("https://www.example.com/x" -> "www.example.com")
+  const sanitizeDomain = (rawInput: string) => normalizeDomain(rawInput)
+  const autoChecked = useRef(false)
 
-  const handleCheck = async (e?: React.FormEvent) => {
+  const handleCheck = async (e?: React.FormEvent, override?: string) => {
     if (e) e.preventDefault()
 
-    const cleanDomain = sanitizeDomain(checkerDomain)
+    const cleanDomain = sanitizeDomain(override ?? checkerDomain)
 
     if (!cleanDomain) {
       toast.error("Please enter a domain name")
@@ -85,12 +91,30 @@ export function SSLCheckerSection() {
 
       setResult({ domain: data.domain, ssl: data.ssl })
       toast.success("SSL check complete")
+
+      // Make the result shareable: /ssl-generator?check=example.com#checker
+      const url = new URL(window.location.href)
+      url.searchParams.set("check", data.domain)
+      url.hash = "checker"
+      window.history.replaceState(null, "", url)
     } catch (error) {
       toast.error("Network error. Could not connect to API server.")
     } finally {
       setIsChecking(false)
     }
   }
+
+  // Run a check automatically when the page is opened with ?check=domain
+  useEffect(() => {
+    if (autoChecked.current) return
+    autoChecked.current = true
+    const fromUrl = new URLSearchParams(window.location.search).get("check")
+    if (fromUrl) {
+      setCheckerDomain(fromUrl)
+      handleCheck(undefined, fromUrl)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const getStatusStyles = (status: SSLData["status"]) => {
     switch (status) {
@@ -209,22 +233,41 @@ export function SSLCheckerSection() {
                       </Badge>
                     </div>
 
+                    {result.ssl.warnings?.length > 0 && (
+                      <div className="flex flex-col gap-1.5 rounded-lg border border-amber-500/20 bg-amber-500/5 p-4">
+                        {result.ssl.warnings.map((w) => (
+                          <p key={w} className="flex items-start gap-2 text-sm text-foreground">
+                            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" />
+                            {w}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+
                     <div className="grid gap-3 sm:grid-cols-2">
                       {[
                         { icon: Shield, label: "Security Grade", value: result.ssl.grade },
+                        { icon: Clock, label: "Days Remaining", value: `${result.ssl.daysRemaining} days` },
+                        { icon: CalendarCheck, label: "Valid From", value: result.ssl.validFrom },
                         { icon: Calendar, label: "Expiry Date", value: result.ssl.expiryDate },
                         { icon: Award, label: "Issuer", value: result.ssl.issuer },
-                        { icon: Clock, label: "Days Remaining", value: `${result.ssl.daysRemaining} days` },
                         { icon: Lock, label: "TLS Version", value: result.ssl.tlsVersion },
                         {
-                          icon: Fingerprint,
-                          label: "Serial Number",
-                          value: result.ssl.serialNumber,
+                          icon: Globe,
+                          label: "Hostname Match",
+                          value: result.ssl.hostnameMatch ? "Yes" : "No — certificate is for another name",
                         },
+                        { icon: KeyRound, label: "Public Key", value: result.ssl.keyInfo },
                         {
                           icon: FileCode,
                           label: "Signature Algorithm",
                           value: result.ssl.signatureAlgorithm,
+                        },
+                        { icon: Server, label: "Server IP", value: result.ssl.ipAddress },
+                        {
+                          icon: Fingerprint,
+                          label: "Serial Number",
+                          value: result.ssl.serialNumber,
                         },
                         {
                           icon: CheckCircle,
@@ -241,13 +284,26 @@ export function SSLCheckerSection() {
                           </div>
                           <div className="min-w-0">
                             <p className="text-xs text-muted-foreground">{item.label}</p>
-                            <p className="truncate text-sm font-medium text-foreground">
+                            <p className="truncate text-sm font-medium text-foreground" title={item.value}>
                               {item.value}
                             </p>
                           </div>
                         </div>
                       ))}
                     </div>
+
+                    {result.ssl.subjectAlternativeNames.length > 0 && (
+                      <div className="rounded-lg border border-border/50 bg-secondary/30 p-4">
+                        <p className="mb-2 text-xs text-muted-foreground">Names covered by this certificate</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {result.ssl.subjectAlternativeNames.map((san) => (
+                            <Badge key={san} variant="outline" className="font-mono text-xs">
+                              {san}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </motion.div>
                 )
               })()}

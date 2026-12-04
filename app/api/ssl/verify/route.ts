@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { Resolver } from "node:dns/promises"
+import { envLimit, rateLimit } from "@/lib/rate-limit"
 
 export const runtime = "nodejs"
 
@@ -9,14 +10,21 @@ export const runtime = "nodejs"
  * Google) to avoid stale local caches.
  */
 export async function POST(request: Request) {
+  const limited = rateLimit(request, "verify", envLimit("RATE_LIMIT_VERIFY_PER_MIN", 30))
+  if (limited) return limited
+
   try {
     const { records } = await request.json()
 
-    if (!Array.isArray(records) || records.length === 0) {
+    if (!Array.isArray(records) || records.length === 0 || records.length > 4) {
       return NextResponse.json(
         { error: "No DNS records provided" },
         { status: 400 },
       )
+    }
+    // Only ever look up ACME challenge names — this endpoint is not a general DNS resolver
+    if (!records.every((r) => typeof r?.name === "string" && r.name.startsWith("_acme-challenge."))) {
+      return NextResponse.json({ error: "Invalid DNS record name" }, { status: 400 })
     }
 
     const resolver = new Resolver()
@@ -50,7 +58,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, verified: allValid, results })
   } catch (err) {
-    console.error("[v0] verify error:", err)
+    console.error("[verify] error:", err)
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Verification failed" },
       { status: 500 },

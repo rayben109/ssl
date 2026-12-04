@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server"
 import * as acme from "acme-client"
+import { isValidDomain, normalizeDomain } from "@/lib/domain"
+import { envLimit, rateLimit } from "@/lib/rate-limit"
 
 export const runtime = "nodejs"
 export const maxDuration = 60
@@ -18,11 +20,15 @@ function getDirectoryUrl(mode?: string) {
  * - download the issued (browser-trusted) certificate chain
  */
 export async function POST(request: Request) {
-  try {
-    const { domain, wildcard, accountKey, accountUrl, orderUrl, mode } =
-      await request.json()
+  const limited = rateLimit(request, "generate", envLimit("RATE_LIMIT_GENERATE_PER_MIN", 5))
+  if (limited) return limited
 
-    if (!domain || !accountKey || !orderUrl) {
+  try {
+    const body = await request.json()
+    const { wildcard, accountKey, accountUrl, orderUrl, mode } = body ?? {}
+    const domain = normalizeDomain(body?.domain ?? "")
+
+    if (!isValidDomain(domain) || !accountKey || !orderUrl) {
       return NextResponse.json(
         { error: "Missing order data. Please restart the process." },
         { status: 400 },
@@ -83,7 +89,7 @@ export async function POST(request: Request) {
       },
     })
   } catch (err) {
-    console.error("[v0] generate error:", err)
+    console.error("[generate] error:", err)
     return NextResponse.json(
       {
         error:

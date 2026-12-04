@@ -3,6 +3,7 @@
 import { motion } from "framer-motion"
 import { MessageCircle, Mail, Headphones } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { siteConfig } from "@/lib/site-config"
 
 export function CTASection() {
   return (
@@ -25,18 +26,20 @@ export function CTASection() {
             Need Help Installing SSL?
           </h2>
           <p className="mt-4 max-w-lg text-pretty text-muted-foreground">
-            Our team at Codeeit Technologies is ready to help you secure your website.
+            Our team at {siteConfig.company} is ready to help you secure your website.
             Get in touch for free installation support.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
-            <Button size="lg" className="gap-2 px-8" asChild>
-              <a href="https://wa.me/255672232334" target="_blank" rel="noopener noreferrer">
-                <MessageCircle className="size-4" />
-                WhatsApp Us
-              </a>
-            </Button>
+            {siteConfig.whatsapp && (
+              <Button size="lg" className="gap-2 px-8" asChild>
+                <a href={`https://wa.me/${siteConfig.whatsapp}`} target="_blank" rel="noopener noreferrer">
+                  <MessageCircle className="size-4" />
+                  WhatsApp Us
+                </a>
+              </Button>
+            )}
             <Button variant="outline" size="lg" className="gap-2 px-8" asChild>
-              <a href="mailto:support@codeeit.co.tz">
+              <a href={`mailto:${siteConfig.supportEmail}`}>
                 <Mail className="size-4" />
                 Contact Us
               </a>

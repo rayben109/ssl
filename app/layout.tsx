@@ -3,30 +3,34 @@ import { Inter, Geist_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/sonner'
+import { siteConfig } from '@/lib/site-config'
 import './globals.css'
 
 const _inter = Inter({ subsets: ['latin'], variable: '--font-inter' })
 const _geistMono = Geist_Mono({ subsets: ['latin'], variable: '--font-geist-mono' })
 
+const title = `${siteConfig.name} Generator - Free SSL Certificates`
+const description =
+  "Generate free SSL certificates powered by Let's Encrypt. Fast, simple, and beginner-friendly SSL for your website."
+
 export const metadata: Metadata = {
-  title: 'Codeeit SSL Generator - Free SSL Certificates',
-  description: 'Generate free SSL certificates powered by Let\'s Encrypt. Fast, simple, and beginner-friendly SSL for your website.',
+  metadataBase: new URL(siteConfig.url),
+  title,
+  description,
   openGraph: {
-    title: 'Codeeit SSL Generator - Free SSL Certificates',
-    description: 'Generate free SSL certificates powered by Let\'s Encrypt. Fast, simple, and beginner-friendly SSL for your website.',
-    url: 'https://codeeit.co.tz',
-    siteName: 'Codeeit Technologies',
+    title,
+    description,
+    url: siteConfig.url,
+    siteName: siteConfig.company,
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Codeeit SSL Generator - Free SSL Certificates',
-    description: 'Generate free SSL certificates powered by Let\'s Encrypt. Fast, simple, and beginner-friendly SSL for your website.',
+    title,
+    description,
   },
   icons: {
-    icon: [
-      { url: '/images/codeeit-logo.png' },
-    ],
+    icon: [{ url: siteConfig.logo }],
   },
 }
 
@@ -56,7 +60,7 @@ export default function RootLayout({
           {children}
           <Toaster />
         </ThemeProvider>
-        {process.env.NODE_ENV === 'production' && <Analytics />}
+        {process.env.NEXT_PUBLIC_ENABLE_VERCEL_ANALYTICS === 'true' && <Analytics />}
       </body>
     </html>
   )

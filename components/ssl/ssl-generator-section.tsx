@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useCallback } from "react"
+import { useState, useCallback, useEffect } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import {
   Shield,
@@ -20,6 +20,9 @@ import {
   AlertCircle,
   ClipboardCopy,
   XCircle,
+  Link2,
+  CalendarPlus,
+  FileArchive,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -32,6 +35,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "sonner"
 import { copyToClipboard } from "@/lib/copy-to-clipboard"
+import { isValidDomain, isValidEmail, normalizeDomain } from "@/lib/domain"
 
 interface DnsRecord {
   name: string
@@ -67,6 +71,89 @@ interface VerifyResult {
   found: boolean
   values: string[]
   error?: string
+}
+
+// Pending orders are saved locally so a refresh while waiting for DNS
+// propagation doesn't throw the order away. Let's Encrypt orders live ~7 days.
+const PENDING_KEY = "ssl-generator:pending-order"
+const PENDING_TTL_MS = 7 * 24 * 60 * 60 * 1000
+
+interface PendingOrder {
+  domain: string
+  email: string
+  wildcard: boolean
+  orderData: OrderData
+  savedAt: number
+}
+
+function savePending(p: PendingOrder) {
+  try {
+    localStorage.setItem(PENDING_KEY, JSON.stringify(p))
+  } catch {
+    /* storage unavailable (private mode) — not fatal */
+  }
+}
+
+function loadPending(): PendingOrder | null {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY)
+    if (!raw) return null
+    const p = JSON.parse(raw) as PendingOrder
+    if (!p?.orderData?.orderUrl || Date.now() - p.savedAt > PENDING_TTL_MS) {
+      localStorage.removeItem(PENDING_KEY)
+      return null
+    }
+    return p
+  } catch {
+    return null
+  }
+}
+
+function clearPending() {
+  try {
+    localStorage.removeItem(PENDING_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement("a")
+  a.href = url
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+/** Build an .ics calendar event reminding the user to renew before expiry. */
+function buildRenewalIcs(domain: string, notAfter: string) {
+  const expiry = new Date(notAfter)
+  const remind = new Date(expiry.getTime() - 30 * 24 * 60 * 60 * 1000)
+  const day = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, "")
+  const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "")
+  const next = new Date(remind.getTime() + 24 * 60 * 60 * 1000)
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//SSL Generator//Renewal Reminder//EN",
+    "BEGIN:VEVENT",
+    `UID:${domain}-${day(expiry)}@ssl-generator`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART;VALUE=DATE:${day(remind)}`,
+    `DTEND;VALUE=DATE:${day(next)}`,
+    `SUMMARY:Renew SSL certificate for ${domain}`,
+    `DESCRIPTION:The SSL certificate for ${domain} expires on ${expiry.toDateString()}. Generate a new one and install it before then.`,
+    "BEGIN:VALARM",
+    "TRIGGER:-PT0M",
+    "ACTION:DISPLAY",
+    `DESCRIPTION:Renew SSL certificate for ${domain}`,
+    "END:VALARM",
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n")
 }
 
 const steps = [
@@ -184,20 +271,33 @@ export function SSLGeneratorSection() {
   const [verifyResults, setVerifyResults] = useState<VerifyResult[] | null>(null)
   const [generatedCerts, setGeneratedCerts] = useState<GeneratedCerts | null>(null)
 
+  // Resume an order that was in progress before a page refresh
+  useEffect(() => {
+    const pending = loadPending()
+    if (!pending) return
+    setDomain(pending.domain)
+    setEmail(pending.email)
+    setWildcard(pending.wildcard)
+    setStaging(pending.orderData.mode === "staging")
+    setOrderData(pending.orderData)
+    setCurrentStep(2)
+    // Defer so the <Toaster /> (mounted after this component) is listening
+    setTimeout(() => toast.info(`Resumed your pending order for ${pending.domain}`), 300)
+  }, [])
+
   const validateStep1 = useCallback(() => {
     const newErrors: { domain?: string; email?: string } = {}
-    const domainRegex = /^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    const cleanDomain = normalizeDomain(domain)
 
-    if (!domain) {
+    if (!cleanDomain) {
       newErrors.domain = "Domain name is required"
-    } else if (!domainRegex.test(domain)) {
+    } else if (!isValidDomain(cleanDomain)) {
       newErrors.domain = "Please enter a valid domain name (e.g. example.com)"
     }
 
     if (!email) {
       newErrors.email = "Email address is required"
-    } else if (!emailRegex.test(email)) {
+    } else if (!isValidEmail(email)) {
       newErrors.email = "Please enter a valid email address"
     }
 
@@ -207,14 +307,16 @@ export function SSLGeneratorSection() {
 
   const handleCreateOrder = async () => {
     if (!validateStep1()) return
+    const cleanDomain = normalizeDomain(domain)
+    setDomain(cleanDomain)
     setIsCreatingOrder(true)
     try {
       const res = await fetch("/api/ssl/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          domain,
-          email,
+          domain: cleanDomain,
+          email: email.trim(),
           wildcard,
           mode: staging ? "staging" : "production",
         }),
@@ -222,12 +324,20 @@ export function SSLGeneratorSection() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed to create order")
 
-      setOrderData({
+      const newOrder: OrderData = {
         accountKey: data.accountKey,
         accountUrl: data.accountUrl,
         orderUrl: data.orderUrl,
         records: data.records,
         mode: data.mode,
+      }
+      setOrderData(newOrder)
+      savePending({
+        domain: data.domain || cleanDomain,
+        email: email.trim(),
+        wildcard,
+        orderData: newOrder,
+        savedAt: Date.now(),
       })
       setVerifyResults(null)
       toast.success("Order created — add the DNS records below")
@@ -240,6 +350,7 @@ export function SSLGeneratorSection() {
   }
 
   const handleReset = () => {
+    clearPending()
     setCurrentStep(1)
     setDomain("")
     setEmail("")
@@ -332,6 +443,7 @@ export function SSLGeneratorSection() {
         fullChain: data.fullChain,
         details: data.details,
       })
+      clearPending()
       toast.success("Certificate issued successfully!")
       setTimeout(() => {
         setIsGenerating(false)
@@ -347,36 +459,57 @@ export function SSLGeneratorSection() {
     }
   }
 
+  const certFiles = (certs: GeneratedCerts): Record<string, string> => ({
+    "certificate.crt": certs.certificate,
+    "private.key": certs.privateKey,
+    "ca_bundle.crt": certs.caBundle,
+    "fullchain.crt": certs.fullChain,
+  })
+
   const handleDownload = (filename: string) => {
     if (!generatedCerts) return
-
-    const contentMap: Record<string, string> = {
-      "certificate.crt": generatedCerts.certificate,
-      "private.key": generatedCerts.privateKey,
-      "ca_bundle.crt": generatedCerts.caBundle,
-      "fullchain.crt": generatedCerts.fullChain,
-    }
-
-    const content = contentMap[filename]
+    const content = certFiles(generatedCerts)[filename]
     if (!content) return
-
-    const blob = new Blob([content], { type: "application/x-pem-file" })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement("a")
-    a.href = url
-    a.download = filename
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
+    downloadBlob(new Blob([content + "\n"], { type: "application/x-pem-file" }), filename)
     toast.success(`Downloaded ${filename}`)
   }
 
-  const handleDownloadAll = () => {
+  const handleDownloadAll = async () => {
     if (!generatedCerts) return
-    handleDownload("certificate.crt")
-    setTimeout(() => handleDownload("private.key"), 300)
-    setTimeout(() => handleDownload("ca_bundle.crt"), 600)
+    try {
+      const { default: JSZip } = await import("jszip")
+      const zip = new JSZip()
+      for (const [name, content] of Object.entries(certFiles(generatedCerts))) {
+        zip.file(name, content + "\n")
+      }
+      zip.file(
+        "README.txt",
+        [
+          `SSL certificate for ${generatedCerts.details.commonName}`,
+          `Issued by: ${generatedCerts.details.issuer}`,
+          `Valid until: ${generatedCerts.details.notAfter}`,
+          "",
+          "certificate.crt  - your certificate (cPanel/Plesk 'Certificate' field)",
+          "private.key      - your private key. Keep it secret, never share it.",
+          "ca_bundle.crt    - intermediate certificate(s) ('CA Bundle' field)",
+          "fullchain.crt    - certificate + CA bundle (Nginx ssl_certificate, Caddy, etc.)",
+          "",
+        ].join("\n"),
+      )
+      const blob = await zip.generateAsync({ type: "blob" })
+      const safeName = generatedCerts.details.commonName.replace(/^\*\./, "wildcard.").replace(/[^a-z0-9.-]/gi, "_")
+      downloadBlob(blob, `${safeName}-ssl.zip`)
+      toast.success("Downloaded all files as ZIP")
+    } catch {
+      toast.error("Could not build ZIP — download the files individually")
+    }
+  }
+
+  const handleRenewalReminder = () => {
+    if (!generatedCerts) return
+    const ics = buildRenewalIcs(generatedCerts.details.commonName, generatedCerts.details.notAfter)
+    downloadBlob(new Blob([ics], { type: "text/calendar" }), "ssl-renewal-reminder.ics")
+    toast.success("Reminder saved — open the file to add it to your calendar")
   }
 
   const formatDate = (iso: string) => {
@@ -486,7 +619,7 @@ export function SSLGeneratorSection() {
                             Wildcard SSL
                           </Label>
                           <span className="text-xs text-muted-foreground">
-                            Secure all subdomains (*.{domain || "example.com"})
+                            Secure all subdomains (*.{normalizeDomain(domain, { stripWww: true }) || "example.com"})
                           </span>
                         </div>
                         <Switch id="wildcard" checked={wildcard} onCheckedChange={setWildcard} />
@@ -827,11 +960,12 @@ export function SSLGeneratorSection() {
 
                       {/* DOWNLOAD FILES TAB */}
                       <TabsContent value="download" className="mt-4 flex flex-col gap-4">
-                        <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="grid gap-3 sm:grid-cols-2">
                           {[
                             { icon: FileText, file: "certificate.crt", desc: "SSL Certificate" },
                             { icon: Key, file: "private.key", desc: "Private Key" },
                             { icon: Award, file: "ca_bundle.crt", desc: "CA Bundle" },
+                            { icon: Link2, file: "fullchain.crt", desc: "Cert + CA Bundle (Nginx, Caddy)" },
                           ].map((item) => (
                             <button
                               key={item.file}
@@ -862,8 +996,8 @@ export function SSLGeneratorSection() {
                           className="w-full gap-2"
                           variant="outline"
                         >
-                          <Download className="size-4" />
-                          Download All Files
+                          <FileArchive className="size-4" />
+                          Download All (ZIP)
                         </Button>
                       </TabsContent>
                     </Tabs>
@@ -911,7 +1045,17 @@ export function SSLGeneratorSection() {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-center">
+                    <div className="rounded-lg border border-accent/20 bg-accent/5 p-4 text-sm text-muted-foreground">
+                      <strong className="text-foreground">Remember to renew:</strong> Let&apos;s Encrypt certificates
+                      are valid for 90 days. This certificate expires on{" "}
+                      <span className="font-medium text-foreground">{formatDate(generatedCerts.details.notAfter)}</span>.
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-center gap-3">
+                      <Button variant="outline" onClick={handleRenewalReminder} className="gap-2">
+                        <CalendarPlus className="size-4" />
+                        Add Renewal Reminder
+                      </Button>
                       <Button variant="outline" onClick={handleReset} className="gap-2">
                         <RotateCcw className="size-4" />
                         Generate Another

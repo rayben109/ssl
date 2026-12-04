@@ -1,5 +1,6 @@
 import { Footer } from '@/components/ssl/footer';
 import { Navbar } from '@/components/ssl/navbar';
+import { siteConfig } from '@/lib/site-config';
 import { Metadata } from 'next'
 
 export const metadata: Metadata = {
@@ -23,7 +24,7 @@ export default function TermsPage() {
         1. Acceptance of Terms
       </h2>
       <p>
-        By accessing or using the Codeeit SSL Generator, you agree to be bound
+        By accessing or using the {siteConfig.name} Generator, you agree to be bound
         by these Terms of Service. If you do not agree with these Terms, please
         discontinue using the Service immediately.
       </p>
@@ -78,7 +79,7 @@ export default function TermsPage() {
 
       <p>
         You are responsible for safeguarding your private keys, certificates,
-        and server configurations. Codeeit cannot recover lost private keys or
+        and server configurations. {siteConfig.company} cannot recover lost private keys or
         be held responsible for improper installation or management of issued
         certificates.
       </p>
@@ -128,7 +129,7 @@ export default function TermsPage() {
       </h2>
 
       <p>
-        To the fullest extent permitted by law, Codeeit shall not be liable for
+        To the fullest extent permitted by law, {siteConfig.company} shall not be liable for
         any direct, indirect, incidental, or consequential damages resulting
         from certificate expiration, server misconfiguration, downtime, data
         loss, security incidents, or reliance on information provided by the
@@ -155,7 +156,7 @@ export default function TermsPage() {
 
       <p>
         If you have any questions regarding these Terms of Service, please
-        contact the Codeeit team through our official support channels.
+        contact the {siteConfig.company} team through our official support channels.
       </p>
     </div>
   </section>

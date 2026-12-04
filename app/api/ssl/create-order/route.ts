@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server"
 import * as acme from "acme-client"
+import { isValidDomain, isValidEmail, normalizeDomain } from "@/lib/domain"
+import { envLimit, rateLimit } from "@/lib/rate-limit"
 
 // acme-client needs the Node.js runtime (uses node:crypto + outbound TLS)
 export const runtime = "nodejs"
@@ -21,14 +23,29 @@ function getDirectoryUrl(mode?: string) {
  * completed statelessly on the /generate call (no server-side session needed).
  */
 export async function POST(request: Request) {
+  // Each order creates a Let's Encrypt account + order; keep this tight so a
+  // single visitor can't burn through Let's Encrypt's rate limits for your IP.
+  const limited = rateLimit(request, "create-order", envLimit("RATE_LIMIT_ORDERS_PER_HOUR", 10), 60 * 60_000)
+  if (limited) return limited
+
   try {
-    const { domain, email, wildcard, mode } = await request.json()
+    const body = await request.json()
+    const domain = normalizeDomain(body?.domain ?? "")
+    const email = String(body?.email ?? "").trim()
+    const wildcard = Boolean(body?.wildcard)
+    const mode = body?.mode === "staging" ? "staging" : "production"
 
     if (!domain || !email) {
       return NextResponse.json(
         { error: "Domain and email are required" },
         { status: 400 },
       )
+    }
+    if (!isValidDomain(domain)) {
+      return NextResponse.json({ error: "Invalid domain name" }, { status: 400 })
+    }
+    if (!isValidEmail(email)) {
+      return NextResponse.json({ error: "Invalid email address" }, { status: 400 })
     }
 
     const accountKey = await acme.crypto.createPrivateKey()
@@ -75,10 +92,11 @@ export async function POST(request: Request) {
       accountUrl: client.getAccountUrl(),
       orderUrl: order.url,
       records,
-      mode: mode === "staging" ? "staging" : "production",
+      domain,
+      mode,
     })
   } catch (err) {
-    console.error("[v0] create-order error:", err)
+    console.error("[create-order] error:", err)
     return NextResponse.json(
       {
         error:

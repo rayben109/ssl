@@ -7,6 +7,9 @@ import { motion } from "framer-motion"
 import { Menu, X, Shield, Moon, Sun } from "lucide-react"
 import { useTheme } from "next-themes"
 import { Button } from "@/components/ui/button"
+import { siteConfig } from "@/lib/site-config"
+
+const [brandFirst, ...brandRest] = siteConfig.name.split(" ")
 
 export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -22,14 +25,14 @@ export function Navbar() {
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         <Link href="/ssl-generator" className="flex items-center gap-3">
           <Image
-            src="/images/codeeit-logo.png"
-            alt="Codeeit Technologies Logo"
+            src={siteConfig.logo}
+            alt={`${siteConfig.company} logo`}
             width={36}
             height={36}
             className="rounded-full"
           />
           <span className="text-lg font-semibold text-foreground">
-            Codeeit <span className="text-accent">SSL</span>
+            {brandFirst} <span className="text-accent">{brandRest.join(" ")}</span>
           </span>
         </Link>
 

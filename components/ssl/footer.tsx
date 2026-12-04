@@ -1,6 +1,9 @@
 import Image from "next/image"
 import Link from "next/link"
 import { Shield } from "lucide-react"
+import { siteConfig } from "@/lib/site-config"
+
+const [companyFirst, ...companyRest] = siteConfig.company.split(" ")
 
 const footerLinks = {
   product: [
@@ -10,8 +13,8 @@ const footerLinks = {
     { label: "Features", href: "/ssl-generator#features" },
   ],
   company: [
-    { label: "About Codeeit", href: "https://codeeit.co.tz" },
-    { label: "Contact", href: "mailto:support@codeeit.co.tz" },
+    { label: `About ${companyFirst}`, href: siteConfig.url },
+    { label: "Contact", href: `mailto:${siteConfig.supportEmail}` },
     { label: "Privacy Policy", href: "/privacy" },
     { label: "Terms of Service", href: "/terms" },
   ],
@@ -25,14 +28,14 @@ export function Footer() {
           <div className="sm:col-span-2 lg:col-span-2">
             <Link href="/ssl-generator" className="flex items-center gap-3">
               <Image
-                src="/images/codeeit-logo.png"
-                alt="Codeeit Technologies Logo"
+                src={siteConfig.logo}
+                alt={`${siteConfig.company} logo`}
                 width={32}
                 height={32}
                 className="rounded-full"
               />
               <span className="text-lg font-semibold text-foreground">
-                Codeeit <span className="text-accent">Technologies</span>
+                {companyFirst} <span className="text-accent">{companyRest.join(" ")}</span>
               </span>
             </Link>
             <p className="mt-4 max-w-sm text-sm leading-relaxed text-muted-foreground">
@@ -84,7 +87,7 @@ export function Footer() {
 
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-border/50 pt-8 sm:flex-row">
           <p className="text-sm text-muted-foreground">
-            &copy; {new Date().getFullYear()} Codeeit Technologies. All rights reserved.
+            &copy; {new Date().getFullYear()} {siteConfig.company}. All rights reserved.
           </p>
           <p className="text-xs text-muted-foreground">
             SSL certificates are issued by trusted Certificate Authorities. This tool facilitates the process.

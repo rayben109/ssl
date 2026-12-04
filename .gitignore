@@ -1,16 +1,26 @@
-# v0 sandbox internal files
+# Dependencies
+node_modules
+
+# Next.js build output
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Environment variables (commit .env.example only)
+.env
+.env*.local
+
+# Vercel / v0
+.vercel
 __v0_runtime_loader.js
 __v0_devtools.tsx
 __v0_jsx-dev-runtime.ts
 .snowflake/
 .v0-trash/
-.vercel/
 
-# Environment variables
-.env*.local
-
-# Common ignores
-node_modules
-.next/
+# OS / editor
 .DS_Store
-.vercel
+Thumbs.db
+.vscode/
+.idea/
