@@ -24,3 +24,7 @@ __v0_jsx-dev-runtime.ts
 Thumbs.db
 .vscode/
 .idea/
+
+# Test tooling output
+.vitest/
+coverage/
