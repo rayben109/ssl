@@ -5,7 +5,7 @@
 import type { AddressInfo } from "node:net"
 import { SMTPServer } from "smtp-server"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { createSmtpMailer, getSmtpConfig, isPermanentSmtpError, isSmtpConfigured } from "@/lib/email/mailer"
+import { createSmtpMailer, getSmtpConfig, isPermanentSmtpError, isSmtpConfigured, parseFromAddress } from "@/lib/email/mailer"
 import { renderExpiryEmail } from "@/lib/email/templates"
 import { closedPort } from "./helpers/servers"
 
@@ -164,9 +164,44 @@ describe("SMTP configuration", () => {
     expect(getSmtpConfig({ ...env, SMTP_REQUIRE_TLS: "false" }).requireTls).toBe(false)
   })
 
+  it("accepts SMTP_FROM as the sender, with or without a display name", () => {
+    const base = { SMTP_HOST: "smtp.example.com" }
+    expect(getSmtpConfig({ ...base, SMTP_FROM: "alerts@example.com" })).toMatchObject({ fromEmail: "alerts@example.com" })
+    expect(getSmtpConfig({ ...base, SMTP_FROM: "Codeeit SSL <alerts@example.com>" })).toMatchObject({
+      fromEmail: "alerts@example.com",
+      fromName: "Codeeit SSL",
+    })
+    expect(getSmtpConfig({ ...base, SMTP_FROM: '"Ops, Team" <ops@example.com>' })).toMatchObject({
+      fromEmail: "ops@example.com",
+      fromName: "Ops, Team",
+    })
+    expect(isSmtpConfigured({ ...base, SMTP_FROM: "alerts@example.com" })).toBe(true)
+  })
+
+  it("prefers SMTP_FROM_EMAIL / SMTP_FROM_NAME over SMTP_FROM", () => {
+    const cfg = getSmtpConfig({
+      SMTP_HOST: "smtp.example.com",
+      SMTP_FROM: "Old Name <old@example.com>",
+      SMTP_FROM_EMAIL: "new@example.com",
+      SMTP_FROM_NAME: "New Name",
+    })
+    expect(cfg).toMatchObject({ fromEmail: "new@example.com", fromName: "New Name" })
+    // Name from SMTP_FROM is still used when only the email is overridden
+    expect(
+      getSmtpConfig({ SMTP_HOST: "h", SMTP_FROM: "Kept Name <old@example.com>", SMTP_FROM_EMAIL: "new@example.com" }),
+    ).toMatchObject({ fromEmail: "new@example.com", fromName: "Kept Name" })
+  })
+
+  it("rejects an SMTP_FROM without a valid address instead of sending from it", () => {
+    expect(isSmtpConfigured({ SMTP_HOST: "h", SMTP_FROM: "Codeeit SSL" })).toBe(false)
+    expect(() => getSmtpConfig({ SMTP_HOST: "h", SMTP_FROM: "not-an-email" })).toThrow(/SMTP_FROM is not a valid address/)
+    expect(parseFromAddress("Name <bad>")).toBeNull()
+    expect(parseFromAddress("")).toBeNull()
+  })
+
   it("is not configured without host and from address", () => {
     expect(isSmtpConfigured({})).toBe(false)
-    expect(() => getSmtpConfig({ SMTP_HOST: "x" })).toThrow(/SMTP_FROM_EMAIL/)
+    expect(() => getSmtpConfig({ SMTP_HOST: "x" })).toThrow(/SMTP_FROM_EMAIL or SMTP_FROM/)
   })
 
   it("classifies SMTP reply codes", () => {

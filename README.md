@@ -73,7 +73,7 @@ All settings are optional. See [`.env.example`](.env.example) for the full list.
 | --- | --- | --- |
 | `NEXT_PUBLIC_SITE_NAME` | `Codeeit SSL` | Name in the navbar and page title |
 | `NEXT_PUBLIC_COMPANY_NAME` | `Codeeit Technologies` | Footer, legal pages, metadata |
-| `NEXT_PUBLIC_SITE_URL` | `https://codeeit.co.tz` | Canonical URL for Open Graph metadata |
+| `NEXT_PUBLIC_SITE_URL` | `https://codeeit.co.tz` | Canonical URL for metadata and links in emails. `NEXT_PUBLIC_APP_URL` is accepted as an alias |
 | `NEXT_PUBLIC_LOGO_PATH` | `/images/codeeit-logo.png` | Logo and favicon |
 | `NEXT_PUBLIC_SUPPORT_EMAIL` | `support@codeeit.co.tz` | Contact links |
 | `NEXT_PUBLIC_WHATSAPP_NUMBER` | `255672232334` | WhatsApp button (leave empty to hide it) |
@@ -155,7 +155,8 @@ No private keys are stored, only public certificate metadata.
 | `SMTP_SECURE` | `false` | Defaults to `true` only for port 465 |
 | `SMTP_USER` / `SMTP_PASSWORD` | | Omit if your relay doesn't use auth |
 | `SMTP_FROM_NAME` | `Codeeit SSL Monitor` | |
-| `SMTP_FROM_EMAIL` | `alerts@yourdomain.com` | Required. Use a domain with SPF/DKIM set up for your provider |
+| `SMTP_FROM_EMAIL` | `alerts@yourdomain.com` | Required (or `SMTP_FROM`). Use a domain with SPF/DKIM set up for your provider |
+| `SMTP_FROM` | `Codeeit SSL <alerts@yourdomain.com>` | Alternative to the two above: a bare address or `Name <address>`. `SMTP_FROM_EMAIL`/`SMTP_FROM_NAME` win if also set |
 | `SMTP_REQUIRE_TLS` | `true` | On non-465 ports, refuse to send unless STARTTLS succeeds. Set `false` only for a trusted relay on a private network |
 
 Check your settings, then send a real test message:

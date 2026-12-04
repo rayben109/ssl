@@ -34,10 +34,45 @@ export interface SmtpConfig {
   allowInsecureTls?: boolean
 }
 
-const REQUIRED = ["SMTP_HOST", "SMTP_FROM_EMAIL"] as const
+const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/
+
+/**
+ * Parse a combined sender: "alerts@example.com", "<alerts@example.com>" or
+ * "Codeeit SSL <alerts@example.com>" (name may be quoted). Returns null if no
+ * valid address is found.
+ */
+export function parseFromAddress(raw: string | undefined): { name?: string; email: string } | null {
+  const value = raw?.trim()
+  if (!value) return null
+  const angled = value.match(/^(.*?)\s*<([^<>]+)>$/)
+  if (angled) {
+    const email = angled[2].trim()
+    if (!EMAIL_RE.test(email)) return null
+    const name = angled[1].trim().replace(/^"(.*)"$/, "$1").trim()
+    return name ? { name, email } : { email }
+  }
+  return EMAIL_RE.test(value) ? { email: value } : null
+}
+
+/**
+ * The sender address comes from SMTP_FROM_EMAIL, or from SMTP_FROM
+ * (accepts "Name <address>"). SMTP_FROM_EMAIL / SMTP_FROM_NAME win if both are set.
+ */
+function resolveFrom(env: Env): { name?: string; email?: string } {
+  const combined = parseFromAddress(env.SMTP_FROM)
+  return {
+    email: env.SMTP_FROM_EMAIL?.trim() || combined?.email,
+    name: env.SMTP_FROM_NAME?.trim() || combined?.name,
+  }
+}
 
 export function missingSmtpSettings(env: Env = process.env): string[] {
-  return REQUIRED.filter((k) => !env[k])
+  const missing: string[] = []
+  if (!env.SMTP_HOST) missing.push("SMTP_HOST")
+  if (!resolveFrom(env).email) {
+    missing.push(env.SMTP_FROM ? "SMTP_FROM_EMAIL (SMTP_FROM is not a valid address)" : "SMTP_FROM_EMAIL or SMTP_FROM")
+  }
+  return missing
 }
 
 export function isSmtpConfigured(env: Env = process.env): boolean {
@@ -48,6 +83,7 @@ export function getSmtpConfig(env: Env = process.env): SmtpConfig {
   const missing = missingSmtpSettings(env)
   if (missing.length) throw new Error(`SMTP is not configured (missing ${missing.join(", ")})`)
   const port = Number(env.SMTP_PORT || 587)
+  const from = resolveFrom(env)
   return {
     host: env.SMTP_HOST!,
     port,
@@ -55,8 +91,8 @@ export function getSmtpConfig(env: Env = process.env): SmtpConfig {
     secure: env.SMTP_SECURE ? env.SMTP_SECURE === "true" : port === 465,
     user: env.SMTP_USER || undefined,
     password: env.SMTP_PASSWORD || undefined,
-    fromName: env.SMTP_FROM_NAME || env.NEXT_PUBLIC_SITE_NAME || "SSL Monitor",
-    fromEmail: env.SMTP_FROM_EMAIL!,
+    fromName: from.name || env.NEXT_PUBLIC_SITE_NAME || "SSL Monitor",
+    fromEmail: from.email!,
     // Set SMTP_REQUIRE_TLS=false only for a trusted relay on a private network.
     requireTls: env.SMTP_REQUIRE_TLS !== "false",
   }
