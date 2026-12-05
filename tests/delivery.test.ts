@@ -44,7 +44,7 @@ describe("email delivery", () => {
     expect(m.sent[0].to).toBe("ops@example.com")
     expect(m.sent[0].subject).toContain("mail.example")
     expect(m.sent[0].subject).toContain("5 days")
-    expect(m.sent[0].text).toContain("Recommended action")
+    expect(m.sent[0].text).toContain("What to do next")
     expect(m.sent[0].html).toContain("Warning")
 
     const [n] = await allNotes()
