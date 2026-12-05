@@ -205,21 +205,48 @@ Overlapping runs are safe. Each one only processes domains and emails it has lea
 
 Secrets are compared in constant time and never logged. Log fields with names like password, secret, token or authorization are redacted, as are database URLs and PEM private keys. Recipient addresses are masked in logs (`o***@example.com`).
 
+### Customer accounts
+
+Anyone can sign up at `/login` and monitor their own domains from `/dashboard`. The certificate generator and
+checker stay public and need no account.
+
+- **Sign-in is by emailed one-time link** (no passwords). The first link for an address creates the account.
+  Links expire after 15 minutes, work once, and only their SHA-256 hash is stored. Opening the link shows a
+  "Sign in" button rather than signing in straight away, because email security scanners open links
+  automatically. Up to 5 links per address per hour, and 10 requests per IP per 15 minutes.
+- **Sessions** are stored server-side (hashed) for 30 days in an `HttpOnly`, `SameSite=Lax` cookie, so an admin
+  can end them by disabling the user.
+- **Free plan:** `FREE_DOMAIN_LIMIT` domains per user (default 5; an admin can override it per user), up to 5
+  alert emails per domain, checks at most hourly, and "Check now" at most once a minute per domain. Alerts go to
+  the account email unless the user lists other addresses.
+- Users only ever see and change their own domains; another user's domain is a 404. Deleting an account deletes
+  its domains and their history.
+- Sign-in emails need SMTP. In development without SMTP, the link is printed to the server console instead.
+
 ### Admin dashboard
 
 Open `/admin` (for example `https://ssl.example.com/admin`) and sign in with the admin password:
 `ADMIN_PASSWORD` if set, otherwise `MONITOR_ADMIN_TOKEN`. With neither configured, sign-in is disabled.
 
-- **Overview:** totals, domains needing attention, the next expiry, every monitored domain sorted by urgency,
-  system status (database, SMTP, scheduler) and the latest runs. Add a domain (it is checked immediately),
-  run all due checks, or send a test email.
+- **Overview:** platform analytics: total and new users (vs the previous 30 days), daily, weekly and monthly
+  active users, activation (users monitoring at least one domain), domains monitored, certificates issued and
+  SSL checks (with the share by signed-in users), expiry alerts, 30-day daily charts and monthly active users
+  for the last six months. "Active" means the user signed in or used the site while signed in, counted per UTC day.
+- **Users:** every account with join date, last activity, domains used and certificates issued. Set a per-user
+  domain limit, or disable a user (this signs them out and blocks sign-in).
+- **Domains:** every monitored domain (customer-owned and platform) sorted by urgency, with its owner, system
+  status (database, SMTP, scheduler) and the latest runs. Add a platform domain, run all due checks, or send a
+  test email.
 - **Domain page:** full certificate details, the last error, alert recipients and stages, check interval,
   pause/resume, check now, remove, plus the domain's alert and check history.
 - **Activity:** recent monitoring runs and alert emails.
 
-The session is a signed, `HttpOnly`, `SameSite=Strict` cookie scoped to `/admin`, valid for 12 hours. Every page
-and server action checks it on the server. Failed sign-ins are throttled per client (5 per 15 minutes, per
-instance). There are no user accounts: anyone with the password is the admin, so use a long random value.
+Usage analytics store only the event type, domain, time and (if signed in) the user: never certificates, keys or
+IP addresses.
+
+The admin session is a signed, `HttpOnly`, `SameSite=Strict` cookie scoped to `/admin`, valid for 12 hours. Every
+page and server action checks it on the server. Failed sign-ins are throttled per client (5 per 15 minutes, per
+instance). Anyone with the admin password is the admin, so use a long random value.
 
 ### Managing monitored domains
 

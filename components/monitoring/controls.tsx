@@ -20,15 +20,12 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import {
-  type ActionState,
-  addDomainAction,
-  checkNowAction,
-  deleteDomainAction,
-  runAllAction,
-  sendTestEmailAction,
-  updateDomainAction,
-} from "@/app/admin/actions"
+import type { ActionState, FormAction, IdAction, PlainAction } from "@/lib/action-state"
+
+/*
+ * Shared by the admin and customer dashboards. Each page passes in its own
+ * server actions, and those actions do their own authorization.
+ */
 
 function announce(state: ActionState) {
   if (!state) return
@@ -67,8 +64,8 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
   )
 }
 
-export function AddDomainForm() {
-  const [state, action, pending] = useActionState(addDomainAction, null)
+export function AddDomainForm({ action: serverAction, recipientsPlaceholder = "ops@example.com, cto@example.com" }: { action: FormAction; recipientsPlaceholder?: string }) {
+  const [state, action, pending] = useActionState(serverAction, null)
   const [key, setKey] = useState(0)
   useAnnounce(state)
   // Clear the form after a successful add.
@@ -85,7 +82,7 @@ export function AddDomainForm() {
         <Input id="add-port" name="port" inputMode="numeric" placeholder="443" />
       </Field>
       <Field id="add-recipients" label="Alert emails">
-        <Input id="add-recipients" name="recipients" placeholder="ops@example.com, cto@example.com" autoComplete="off" />
+        <Input id="add-recipients" name="recipients" placeholder={recipientsPlaceholder} autoComplete="off" />
       </Field>
       <Field id="add-label" label="Label (optional)">
         <Input id="add-label" name="label" placeholder="Main website" />
@@ -100,7 +97,7 @@ export function AddDomainForm() {
   )
 }
 
-export function CheckNowButton({ id, size = "sm", label = "Check now" }: { id: string; size?: "sm" | "default"; label?: string }) {
+export function CheckNowButton({ id, action, size = "sm", label = "Check now" }: { id: string; action: IdAction; size?: "sm" | "default"; label?: string }) {
   const [pending, start] = useTransition()
   const router = useRouter()
   return (
@@ -112,7 +109,7 @@ export function CheckNowButton({ id, size = "sm", label = "Check now" }: { id: s
       className="gap-2"
       onClick={() =>
         start(async () => {
-          announce(await checkNowAction(id))
+          announce(await action(id))
           router.refresh()
         })
       }
@@ -125,7 +122,7 @@ export function CheckNowButton({ id, size = "sm", label = "Check now" }: { id: s
   )
 }
 
-export function RunAllButton() {
+export function RunAllButton({ action }: { action: PlainAction }) {
   const [pending, start] = useTransition()
   const router = useRouter()
   return (
@@ -136,7 +133,7 @@ export function RunAllButton() {
       className="gap-2"
       onClick={() =>
         start(async () => {
-          announce(await runAllAction())
+          announce(await action())
           router.refresh()
         })
       }
@@ -149,7 +146,7 @@ export function RunAllButton() {
   )
 }
 
-export function DeleteDomainButton({ id, hostname, redirectTo }: { id: string; hostname: string; redirectTo?: string }) {
+export function DeleteDomainButton({ id, hostname, action, redirectTo }: { id: string; hostname: string; action: IdAction; redirectTo: string }) {
   const [pending, start] = useTransition()
   const router = useRouter()
   return (
@@ -176,9 +173,9 @@ export function DeleteDomainButton({ id, hostname, redirectTo }: { id: string; h
             onClick={(e) => {
               e.preventDefault()
               start(async () => {
-                const r = await deleteDomainAction(id)
+                const r = await action(id)
                 announce(r)
-                if (r?.ok) router.push(redirectTo ?? "/admin")
+                if (r?.ok) router.push(redirectTo)
                 router.refresh()
               })
             }}
@@ -192,6 +189,8 @@ export function DeleteDomainButton({ id, hostname, redirectTo }: { id: string; h
 }
 
 export function DomainSettingsForm(props: {
+  action: FormAction
+  intervalHint?: string
   id: string
   label: string | null
   recipients: string[]
@@ -201,14 +200,14 @@ export function DomainSettingsForm(props: {
   notifyEnabled: boolean
   enabled: boolean
 }) {
-  const [state, action, pending] = useActionState(updateDomainAction, null)
+  const [state, action, pending] = useActionState(props.action, null)
   useAnnounce(state)
   const show = (t: number[]) => t.map((d) => (d === 0 ? "expired" : d)).join(", ")
 
   return (
     <form onSubmit={keepValues(action)} className="space-y-5">
       <input type="hidden" name="id" value={props.id} />
-      <Field id="set-recipients" label="Alert emails" hint="Separate with commas or new lines. Up to 10.">
+      <Field id="set-recipients" label="Alert emails" hint="Separate with commas or new lines.">
         <Textarea id="set-recipients" name="recipients" rows={3} defaultValue={props.recipients.join("\n")} spellCheck={false} />
       </Field>
       <div className="grid gap-5 sm:grid-cols-2">
@@ -219,7 +218,7 @@ export function DomainSettingsForm(props: {
         >
           <Input id="set-thresholds" name="thresholds" defaultValue={props.thresholds ? show(props.thresholds) : ""} placeholder={show(props.defaultThresholds)} />
         </Field>
-        <Field id="set-interval" label="Check every (minutes)" hint="5 to 10080. 1440 = daily.">
+        <Field id="set-interval" label="Check every (minutes)" hint={props.intervalHint ?? "5 to 10080. 1440 = daily."}>
           <Input id="set-interval" name="checkIntervalMinutes" inputMode="numeric" defaultValue={props.intervalMinutes} />
         </Field>
       </div>
@@ -244,8 +243,8 @@ export function DomainSettingsForm(props: {
   )
 }
 
-export function TestEmailForm() {
-  const [state, action, pending] = useActionState(sendTestEmailAction, null)
+export function TestEmailForm({ action: serverAction }: { action: FormAction }) {
+  const [state, action, pending] = useActionState(serverAction, null)
   useAnnounce(state)
   return (
     <form action={action} className="flex flex-col gap-2 sm:flex-row">

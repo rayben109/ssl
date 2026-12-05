@@ -2,11 +2,13 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Activity, Globe, LayoutDashboard } from "lucide-react"
+import { Activity, ExternalLink, Globe, LayoutDashboard, Users } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const ITEMS = [
-  { href: "/admin", label: "Overview", icon: LayoutDashboard, match: (p: string) => p === "/admin" || p.startsWith("/admin/domains") },
+  { href: "/admin", label: "Overview", icon: LayoutDashboard, match: (p: string) => p === "/admin" },
+  { href: "/admin/users", label: "Users", icon: Users, match: (p: string) => p.startsWith("/admin/users") },
+  { href: "/admin/domains", label: "Domains", icon: Globe, match: (p: string) => p.startsWith("/admin/domains") },
   { href: "/admin/activity", label: "Activity", icon: Activity, match: (p: string) => p.startsWith("/admin/activity") },
 ]
 
@@ -35,7 +37,7 @@ export function AdminNav({ orientation = "vertical" }: { orientation?: "vertical
         href="/ssl-generator"
         className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
       >
-        <Globe className="size-4" aria-hidden="true" />
+        <ExternalLink className="size-4" aria-hidden="true" />
         Public site
       </Link>
     </nav>

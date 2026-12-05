@@ -299,3 +299,34 @@ export function renderTestEmail(): Omit<EmailMessage, "to"> {
   })
   return { subject, html, text }
 }
+
+export function renderMagicLinkEmail(opts: { url: string; email: string; expiresMinutes: number }): Omit<EmailMessage, "to"> {
+  const subject = `Sign in to ${siteConfig.name}`
+  const footerNote = `Someone asked to sign in to ${siteConfig.name} as ${opts.email}. If that wasn't you, ignore this email: nothing happens unless the link is used.`
+  const text = [
+    `Sign in to ${siteConfig.name}`,
+    "",
+    `Open this link to sign in. It works once and expires in ${opts.expiresMinutes} minutes:`,
+    opts.url,
+    "",
+    "—",
+    `${siteConfig.name} by ${siteConfig.company}`,
+    footerNote,
+  ].join("\n")
+
+  const body = `
+<div style="font-size:12px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:${BRAND.muted};">Sign in</div>
+<h1 style="margin:10px 0 14px;font-family:${FONT};font-size:24px;line-height:1.3;font-weight:700;letter-spacing:-0.02em;color:${BRAND.text};">Your sign-in link</h1>
+<p style="margin:0 0 24px;font-family:${FONT};font-size:15px;line-height:1.65;color:${BRAND.body};">Use the button below to sign in as <strong style="color:${BRAND.text};">${escapeHtml(opts.email)}</strong>. It works once and expires in ${opts.expiresMinutes} minutes.</p>
+${button(opts.url, `Sign in to ${siteConfig.name}`, "primary")}
+<p style="margin:20px 0 0;font-family:${FONT};font-size:12px;line-height:1.6;color:${BRAND.muted};word-break:break-all;">Or paste this link into your browser:<br><a href="${escapeHtml(opts.url)}" style="color:${BRAND.navy};">${escapeHtml(opts.url)}</a></p>`
+
+  const html = layout({
+    title: subject,
+    preheader: `Your one-time sign-in link. It expires in ${opts.expiresMinutes} minutes.`,
+    accent: BRAND.emerald,
+    body,
+    footerNote,
+  })
+  return { subject, html, text }
+}

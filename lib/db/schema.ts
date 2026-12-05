@@ -11,9 +11,11 @@
  */
 import {
   boolean,
+  date,
   index,
   integer,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -211,7 +213,97 @@ export const notificationAttempts = pgTable(
   (t) => [index("notification_attempts_notification_idx").on(t.notificationId)],
 )
 
+// ── Accounts ───────────────────────────────────────────────────────────────
+
+/**
+ * Customer accounts. Sign-in is by emailed one-time link, so there is no
+ * password column. `monitored_domains.owner_id` holds `users.id` (as text) for
+ * domains a user added; NULL owner means the domain belongs to the platform.
+ */
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Always stored lowercased. */
+    email: text("email").notNull(),
+    /** Per-user override of FREE_DOMAIN_LIMIT; NULL = default. */
+    domainLimit: integer("domain_limit"),
+    disabled: boolean("disabled").notNull().default(false),
+    lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [unique("users_email").on(t.email), index("users_created_idx").on(t.createdAt)],
+)
+
+/** One-time sign-in links. Only a SHA-256 hash of the token is stored. */
+export const loginTokens = pgTable(
+  "login_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    email: text("email").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("login_tokens_hash").on(t.tokenHash), index("login_tokens_email_idx").on(t.email, t.createdAt)],
+)
+
+/** Server-side sessions, so a session can be revoked. Only a hash of the cookie value is stored. */
+export const userSessions = pgTable(
+  "user_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("user_sessions_hash").on(t.tokenHash), index("user_sessions_user_idx").on(t.userId)],
+)
+
+/** One row per user per UTC day they were active: the basis for DAU/MAU. */
+export const userActivityDays = pgTable(
+  "user_activity_days",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day] }), index("user_activity_days_day_idx").on(t.day)],
+)
+
+// ── Usage analytics ────────────────────────────────────────────────────────
+
+export type UsageEventType = "certificate_issued" | "ssl_check"
+
+/**
+ * Product usage from the public tools. Records the domain and time only:
+ * never certificates, keys or IP addresses.
+ */
+export const usageEvents = pgTable(
+  "usage_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    type: text("type").$type<UsageEventType>().notNull(),
+    domain: text("domain"),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("usage_events_type_created_idx").on(t.type, t.createdAt)],
+)
+
 export const schema = {
+  users,
+  loginTokens,
+  userSessions,
+  userActivityDays,
+  usageEvents,
   monitoredDomains,
   domainRecipients,
   monitoringRuns,
@@ -223,3 +315,4 @@ export const schema = {
 export type MonitoredDomain = typeof monitoredDomains.$inferSelect
 export type Notification = typeof notifications.$inferSelect
 export type MonitoringRun = typeof monitoringRuns.$inferSelect
+export type User = typeof users.$inferSelect

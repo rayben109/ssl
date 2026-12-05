@@ -1,6 +1,6 @@
 import Link from "next/link"
-import { StatusBadge } from "@/components/admin/status-badge"
-import { EmptyState, PageHeader, Panel } from "@/components/admin/ui"
+import { StatusBadge } from "@/components/monitoring/status-badge"
+import { EmptyState, PageHeader, Panel } from "@/components/monitoring/ui"
 import { formatDateTime, relativeTime } from "@/lib/admin/format"
 import { requireAdmin } from "@/lib/admin/guard"
 import { recentNotifications, recentRuns } from "@/lib/admin/queries"
@@ -37,7 +37,7 @@ export default async function ActivityPage() {
         {alerts.length === 0 ? (
           <EmptyState title="No alerts sent yet">Alerts go out as certificates reach their alert stages.</EmptyState>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-sm">
               <caption className="sr-only">Alert emails</caption>
               <thead>
@@ -80,7 +80,7 @@ export default async function ActivityPage() {
         {runs.length === 0 ? (
           <EmptyState title="No runs yet" />
         ) : (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-sm">
               <caption className="sr-only">Monitoring runs</caption>
               <thead>
