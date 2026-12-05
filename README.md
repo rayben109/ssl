@@ -199,10 +199,27 @@ Overlapping runs are safe. Each one only processes domains and emails it has lea
 | --- | --- | --- |
 | `DATABASE_URL` | Everything in monitoring | Contains credentials, so never commit it |
 | `CRON_SECRET` | `/api/cron/monitor` | ≥ 16 chars. Generate with `openssl rand -hex 32` |
-| `MONITOR_ADMIN_TOKEN` | `/api/monitor/domains*`, `/api/health?detailed=1` | ≥ 16 chars. Use a different value from `CRON_SECRET` |
+| `MONITOR_ADMIN_TOKEN` | `/api/monitor/domains*`, `/api/health?detailed=1`, admin sign-in if `ADMIN_PASSWORD` is unset | ≥ 16 chars. Use a different value from `CRON_SECRET` |
+| `ADMIN_PASSWORD` | Admin dashboard sign-in (optional) | ≥ 12 chars. Changing it signs out every session |
 | `SMTP_PASSWORD` | Email delivery | |
 
 Secrets are compared in constant time and never logged. Log fields with names like password, secret, token or authorization are redacted, as are database URLs and PEM private keys. Recipient addresses are masked in logs (`o***@example.com`).
+
+### Admin dashboard
+
+Open `/admin` (for example `https://ssl.example.com/admin`) and sign in with the admin password:
+`ADMIN_PASSWORD` if set, otherwise `MONITOR_ADMIN_TOKEN`. With neither configured, sign-in is disabled.
+
+- **Overview:** totals, domains needing attention, the next expiry, every monitored domain sorted by urgency,
+  system status (database, SMTP, scheduler) and the latest runs. Add a domain (it is checked immediately),
+  run all due checks, or send a test email.
+- **Domain page:** full certificate details, the last error, alert recipients and stages, check interval,
+  pause/resume, check now, remove, plus the domain's alert and check history.
+- **Activity:** recent monitoring runs and alert emails.
+
+The session is a signed, `HttpOnly`, `SameSite=Strict` cookie scoped to `/admin`, valid for 12 hours. Every page
+and server action checks it on the server. Failed sign-ins are throttled per client (5 per 15 minutes, per
+instance). There are no user accounts: anyone with the password is the admin, so use a long random value.
 
 ### Managing monitored domains
 
