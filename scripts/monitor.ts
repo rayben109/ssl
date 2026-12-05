@@ -4,25 +4,53 @@
  *   npm run monitor -- run                       run one monitoring pass now
  *   npm run monitor -- add example.com --email ops@example.com [--email ...] [--port 443] [--thresholds 30,7,1,0]
  *   npm run monitor -- list
+ *   npm run monitor -- recipients <domain-id> --email a@example.com [--email ...]   replace alert recipients
  *   npm run monitor -- check-now <domain-id>     make a domain due, then `run`
  *   npm run monitor -- remove <domain-id>
  *   npm run monitor -- test-email you@example.com
  *   npm run monitor -- health
+ *
+ * Unknown options are an error (a typo must not silently drop recipients).
  */
+import { parseArgs } from "node:util"
 import "./load-env"
 import { createDb } from "@/lib/db/client"
 import { getSmtpConfig, createSmtpMailer, mailerFromEnv, isSmtpConfigured } from "@/lib/email/mailer"
 import { renderTestEmail } from "@/lib/email/templates"
 import { getHealth } from "@/lib/monitoring/health"
-import { addDomain, listDomains, markDue, removeDomain } from "@/lib/monitoring/registry"
+import { addDomain, listDomains, markDue, removeDomain, updateDomain } from "@/lib/monitoring/registry"
 import { runMonitoring } from "@/lib/monitoring/run"
 
-function flags(args: string[], name: string): string[] {
-  const out: string[] = []
-  args.forEach((a, i) => {
-    if (a === `--${name}` && args[i + 1]) out.push(args[i + 1])
-  })
-  return out
+const USAGE = `Commands:
+  run
+  add <host> --email <addr> [--email ...] [--port N] [--thresholds 30,7,1,0] [--label text]
+  list
+  recipients <domain-id> --email <addr> [--email ...]
+  check-now <domain-id>
+  remove <domain-id>
+  test-email <addr>
+  health`
+
+type OptionSpec = Record<string, { type: "string"; multiple?: boolean }>
+
+/** Strict parsing: unknown options, missing values and extra arguments all fail. */
+function parse<T extends OptionSpec>(args: string[], options: T, positionals: string[]) {
+  let parsed
+  try {
+    parsed = parseArgs({ args, options, allowPositionals: true, strict: true })
+  } catch (err) {
+    // Node's unknown-option message adds a confusing hint about positionals; keep the first sentence.
+    const message = (err as Error).message.split(". To specify")[0]
+    throw new Error(`${message}
+
+${USAGE}`)
+  }
+  if (parsed.positionals.length !== positionals.length) {
+    throw new Error(`Expected ${positionals.map((p) => `<${p}>`).join(" ") || "no arguments"}
+
+${USAGE}`)
+  }
+  return { values: parsed.values, positionals: parsed.positionals }
 }
 
 function requireDb() {
@@ -36,6 +64,7 @@ async function main() {
 
   switch (command) {
     case "run": {
+      parse(args, {}, [])
       const { db, close } = requireDb()
       const mailer = mailerFromEnv()
       try {
@@ -49,25 +78,36 @@ async function main() {
       return
     }
     case "add": {
-      const hostname = args[0]
-      if (!hostname || hostname.startsWith("--")) throw new Error("Usage: add <hostname> --email <address> ...")
-      const thresholds = flags(args, "thresholds")[0]
+      const { values, positionals } = parse(
+        args,
+        {
+          email: { type: "string", multiple: true },
+          port: { type: "string" },
+          thresholds: { type: "string" },
+          label: { type: "string" },
+        },
+        ["hostname"],
+      )
       const { db, close } = requireDb()
       try {
         const d = await addDomain(db, {
-          hostname,
-          port: flags(args, "port")[0] ? Number(flags(args, "port")[0]) : undefined,
-          recipients: flags(args, "email"),
-          notifyThresholds: thresholds ? thresholds.split(",").map((t) => (t.trim() === "expired" ? 0 : Number(t))) : null,
-          label: flags(args, "label")[0],
+          hostname: positionals[0],
+          port: values.port ? Number(values.port) : undefined,
+          recipients: values.email ?? [],
+          notifyThresholds: values.thresholds
+            ? values.thresholds.split(",").map((t) => (t.trim() === "expired" ? 0 : Number(t)))
+            : null,
+          label: values.label,
         })
         console.log(`Added ${d.hostname}:${d.port} (id ${d.id}) with ${d.recipients.length} recipient(s)`)
+        if (!d.recipients.length) console.log("Warning: no recipients, so no alerts will be sent. Add some with `recipients`.")
       } finally {
         await close()
       }
       return
     }
     case "list": {
+      parse(args, {}, [])
       const { db, close } = requireDb()
       try {
         const domains = await listDomains(db)
@@ -88,10 +128,24 @@ async function main() {
       }
       return
     }
+    case "recipients": {
+      const { values, positionals } = parse(args, { email: { type: "string", multiple: true } }, ["domain-id"])
+      if (!values.email?.length) throw new Error(`Give at least one --email
+
+${USAGE}`)
+      const { db, close } = requireDb()
+      try {
+        const d = await updateDomain(db, positionals[0], { recipients: values.email })
+        console.log(d ? `${d.hostname}: ${d.recipients.length} recipient(s)` : `Not found: ${positionals[0]}`)
+        process.exitCode = d ? 0 : 1
+      } finally {
+        await close()
+      }
+      return
+    }
     case "check-now":
     case "remove": {
-      const id = args[0]
-      if (!id) throw new Error(`Usage: ${command} <domain-id>`)
+      const [id] = parse(args, {}, ["domain-id"]).positionals
       const { db, close } = requireDb()
       try {
         const ok = command === "remove" ? await removeDomain(db, id) : await markDue(db, id)
@@ -103,8 +157,7 @@ async function main() {
       return
     }
     case "test-email": {
-      const to = args[0]
-      if (!to) throw new Error("Usage: test-email <address>")
+      const [to] = parse(args, {}, ["address"]).positionals
       const mailer = createSmtpMailer(getSmtpConfig())
       try {
         const result = await mailer.send({ to, ...renderTestEmail() })
@@ -120,6 +173,7 @@ async function main() {
       return
     }
     case "health": {
+      parse(args, {}, [])
       const conn = process.env.DATABASE_URL ? requireDb() : null
       const mailer = mailerFromEnv()
       try {
@@ -139,9 +193,9 @@ async function main() {
       return
     }
     default:
-      console.log(
-        "Commands: run | add <host> --email <addr> [--port N] [--thresholds 30,7,1,0] | list | check-now <id> | remove <id> | test-email <addr> | health",
-      )
+      if (command) console.error(`Unknown command: ${command}
+`)
+      console.log(USAGE)
       process.exitCode = command ? 1 : 0
   }
 }

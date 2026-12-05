@@ -212,9 +212,12 @@ Secrets are compared in constant time and never logged. Log fields with names li
 npm run monitor -- add example.com --email ops@example.com --email cto@example.com
 npm run monitor -- add api.example.com --port 8443 --email ops@example.com --thresholds 30,7,1,expired
 npm run monitor -- list
+npm run monitor -- recipients <domain-id> --email ops@example.com   # replaces the recipient list
 npm run monitor -- check-now <domain-id>
 npm run monitor -- remove <domain-id>
 ```
+
+Unknown options are rejected (e.g. `--recipients` instead of `--email`), so a typo can't silently leave a domain without alerts.
 
 **HTTP API** (`Authorization: Bearer $MONITOR_ADMIN_TOKEN`):
 
