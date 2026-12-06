@@ -951,10 +951,16 @@ export function SSLGeneratorSection() {
                               {" > "} Add Certificate and paste.
                             </li>
                             <li>
-                              <strong className="text-foreground">Cloudflare:</strong> SSL/TLS {" > "} Edge Certificates
-                              {" > "} Upload Custom SSL Certificate.
+                              <strong className="text-foreground">Cloudflare:</strong> install on your server first, then
+                              set SSL/TLS {" > "} Overview to Full (strict).
                             </li>
                           </ul>
+                          <a
+                            href="/ssl-generator#guides"
+                            className="mt-3 inline-block text-sm font-medium text-accent hover:underline"
+                          >
+                            Full step-by-step guides, including Apache and Nginx →
+                          </a>
                         </div>
                       </TabsContent>
 
