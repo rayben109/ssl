@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import * as acme from "acme-client"
 import { isValidDomain, normalizeDomain } from "@/lib/domain"
 import { envLimit, rateLimit } from "@/lib/rate-limit"
+import { trackUsage } from "@/lib/accounts/request"
 
 export const runtime = "nodejs"
 export const maxDuration = 60
@@ -74,6 +75,8 @@ export async function POST(request: Request) {
     const caBundle = chain.slice(1).join("\n").trim()
 
     const info = await acme.crypto.readCertificateInfo(certificate)
+
+    await trackUsage("certificate_issued", domain)
 
     return NextResponse.json({
       success: true,

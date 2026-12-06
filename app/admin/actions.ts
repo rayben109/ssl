@@ -16,30 +16,13 @@ import { renderTestEmail } from "@/lib/email/templates"
 import { createLogger } from "@/lib/monitoring/logger"
 import { ValidationError, addDomain, markDue, removeDomain, updateDomain } from "@/lib/monitoring/registry"
 import { runMonitoring } from "@/lib/monitoring/run"
+import { setUserDisabled, setUserDomainLimit } from "@/lib/accounts/domains"
 import { isValidEmail } from "@/lib/domain"
 
-export type ActionState = { ok: boolean; message: string } | null
+import type { ActionState } from "@/lib/action-state"
+import { UUID, parseEmails, parseThresholds, str } from "@/lib/monitoring/form"
 
 const log = createLogger({ component: "admin" })
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-
-const str = (form: FormData, key: string) => String(form.get(key) ?? "").trim()
-
-/** "a@x.com, b@y.com" or one per line. */
-function parseEmails(raw: string): string[] {
-  return raw.split(/[\s,;]+/).map((e) => e.trim()).filter(Boolean)
-}
-
-/** "30, 14, 7, 1, expired" -> [30,14,7,1,0]; blank -> null (use the global default). */
-function parseThresholds(raw: string): number[] | null {
-  if (!raw) return null
-  const days = raw.split(/[\s,]+/).filter(Boolean).map((t) => (t.toLowerCase() === "expired" ? 0 : Number(t)))
-  if (days.some((d) => !Number.isInteger(d) || d < 0 || d > 365)) {
-    throw new ValidationError('Alert days must be whole numbers from 0 to 365, or "expired".')
-  }
-  return days
-}
-
 function dbOrError(): ActionState | null {
   return isDatabaseConfigured() ? null : { ok: false, message: "DATABASE_URL is not configured." }
 }
@@ -89,7 +72,7 @@ export async function addDomainAction(_prev: ActionState, form: FormData): Promi
     })
     // Check it straight away so the dashboard shows real certificate data.
     await runMonitoring({ db: getDb(), trigger: "manual", mailer: mailerFromEnv(), onlyDomainIds: [domain.id] })
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return { ok: true, message: `${domain.hostname} added and checked.` }
   } catch (err) {
     return failure(err, "Could not add the domain.")
@@ -113,7 +96,7 @@ export async function updateDomainAction(_prev: ActionState, form: FormData): Pr
       enabled: form.get("enabled") === "on",
     })
     if (!updated) return { ok: false, message: "Domain not found." }
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     revalidatePath(`/admin/domains/${id}`)
     return { ok: true, message: "Settings saved." }
   } catch (err) {
@@ -130,7 +113,7 @@ export async function checkNowAction(id: string): Promise<ActionState> {
     const db = getDb()
     if (!(await markDue(db, id))) return { ok: false, message: "Domain not found." }
     const summary = await runMonitoring({ db, trigger: "manual", mailer: mailerFromEnv(), onlyDomainIds: [id] })
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     revalidatePath(`/admin/domains/${id}`)
     if (summary.status !== "completed") return { ok: false, message: "The check run failed. See the activity log." }
     if (!summary.domainsChecked) return { ok: false, message: "Another run is already checking this domain." }
@@ -149,7 +132,7 @@ export async function deleteDomainAction(id: string): Promise<ActionState> {
   if (!UUID.test(id)) return { ok: false, message: "Unknown domain." }
   try {
     const removed = await removeDomain(getDb(), id)
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     return removed ? { ok: true, message: "Domain removed." } : { ok: false, message: "Domain not found." }
   } catch (err) {
     return failure(err, "Could not remove the domain.")
@@ -164,7 +147,7 @@ export async function runAllAction(): Promise<ActionState> {
   if (noDb) return noDb
   try {
     const s = await runMonitoring({ db: getDb(), trigger: "manual", mailer: mailerFromEnv() })
-    revalidatePath("/admin")
+    revalidatePath("/admin", "layout")
     if (s.status !== "completed") return { ok: false, message: "The run failed. See the activity log." }
     return {
       ok: true,
@@ -188,5 +171,38 @@ export async function sendTestEmailAction(_prev: ActionState, form: FormData): P
       : { ok: false, message: `Not accepted: ${r.error}` }
   } finally {
     mailer.close()
+  }
+}
+
+// ── Users ──────────────────────────────────────────────────────────────────
+
+export async function setUserDisabledAction(id: string, disabled: boolean): Promise<ActionState> {
+  await requireAdmin()
+  const noDb = dbOrError()
+  if (noDb) return noDb
+  if (!UUID.test(id)) return { ok: false, message: "Unknown user." }
+  try {
+    const ok = await setUserDisabled(getDb(), id, disabled)
+    revalidatePath("/admin", "layout")
+    if (!ok) return { ok: false, message: "User not found." }
+    return { ok: true, message: disabled ? "User disabled and signed out." : "User enabled." }
+  } catch (err) {
+    return failure(err, "Could not update the user.")
+  }
+}
+
+export async function setUserLimitAction(_prev: ActionState, form: FormData): Promise<ActionState> {
+  await requireAdmin()
+  const noDb = dbOrError()
+  if (noDb) return noDb
+  const id = str(form, "id")
+  if (!UUID.test(id)) return { ok: false, message: "Unknown user." }
+  const raw = str(form, "limit")
+  try {
+    const ok = await setUserDomainLimit(getDb(), id, raw === "" ? null : Number(raw))
+    revalidatePath("/admin", "layout")
+    return ok ? { ok: true, message: raw === "" ? "Limit reset to the default." : `Domain limit set to ${raw}.` } : { ok: false, message: "User not found." }
+  } catch (err) {
+    return failure(err, "Could not update the limit.")
   }
 }

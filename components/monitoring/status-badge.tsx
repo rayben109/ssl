@@ -28,6 +28,7 @@ const STATUS: Record<string, { tone: Tone; label: string }> = {
   error: { tone: "bad", label: "Check failed" },
   pending: { tone: "neutral", label: "Pending" },
   paused: { tone: "neutral", label: "Paused" },
+  disabled: { tone: "neutral", label: "Disabled" },
   // runs, checks, notifications
   completed: { tone: "good", label: "Completed" },
   running: { tone: "info", label: "Running" },

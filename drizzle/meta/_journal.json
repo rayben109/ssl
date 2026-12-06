@@ -8,6 +8,13 @@
       "when": 1796405726413,
       "tag": "0000_monitoring_registry",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796512391950,
+      "tag": "0001_user_accounts",
+      "breakpoints": true
     }
   ]
 }

@@ -61,6 +61,10 @@ export function Navbar() {
             <Sun className="hidden dark:block" />
             <Moon className="block dark:hidden" />
           </Button>
+          {/* /login sends people who are already signed in straight to their dashboard. */}
+          <Button variant="ghost" size="sm" className="hidden md:inline-flex" asChild>
+            <Link href="/login">Sign in</Link>
+          </Button>
           <Button size="sm" className="hidden md:inline-flex" asChild>
             <Link href="/ssl-generator#generator">
               <Shield className="mr-1.5 size-4" />
@@ -98,6 +102,9 @@ export function Navbar() {
             </Link>
             <Link href="/ssl-generator#guides" onClick={() => setMobileOpen(false)} className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
               Guides
+            </Link>
+            <Link href="/login" onClick={() => setMobileOpen(false)} className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
+              Sign in
             </Link>
             <Button size="sm" className="mt-2" asChild>
               <Link href="/ssl-generator#generator" onClick={() => setMobileOpen(false)}>

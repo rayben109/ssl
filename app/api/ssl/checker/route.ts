@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { isValidDomain, normalizeDomain } from "@/lib/domain"
 import { envLimit, rateLimit } from "@/lib/rate-limit"
 import { daysUntil, inspectCertificate, type InspectResult } from "@/lib/ssl/inspect"
+import { trackUsage } from "@/lib/accounts/request"
 
 export const runtime = "nodejs"
 
@@ -125,6 +126,8 @@ export async function POST(request: Request) {
         { status: 400 },
       )
     }
+
+    await trackUsage("ssl_check", domain)
 
     return NextResponse.json({
       success: true,
