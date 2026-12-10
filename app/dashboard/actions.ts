@@ -8,7 +8,7 @@
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import type { ActionState } from "@/lib/action-state"
-import { addUserDomain, deleteAccount, markUserDomainDue, removeUserDomain, updateUserDomain } from "@/lib/accounts/domains"
+import { addUserDomain, deleteAccount, markAllUserDomainsDue, markUserDomainDue, removeUserDomain, updateUserDomain } from "@/lib/accounts/domains"
 import { endUserSession, requireUser } from "@/lib/accounts/request"
 import { getDb, isDatabaseConfigured } from "@/lib/db/client"
 import { mailerFromEnv } from "@/lib/email/mailer"
@@ -91,6 +91,30 @@ export async function checkMyDomain(id: string): Promise<ActionState> {
     return summary.domainsFailed
       ? { ok: false, message: "Checked, but the certificate could not be read. See the details below." }
       : { ok: true, message: "Certificate checked." }
+  } catch (err) {
+    return failure(err, "The check failed.")
+  }
+}
+
+/** "Check all": checks every active domain in the user's list right away. */
+export async function checkAllMyDomains(): Promise<ActionState> {
+  const user = await requireUser()
+  if (!isDatabaseConfigured()) return unavailable
+  try {
+    const db = getDb()
+    const { ids, recent, paused } = await markAllUserDomainsDue(db, user)
+    if (!ids.length) {
+      return { ok: false, message: recent ? "Everything was checked less than a minute ago." : "No active domains to check." }
+    }
+    const s = await runMonitoring({ db, trigger: "manual", mailer: mailerFromEnv(), onlyDomainIds: ids })
+    refresh()
+    if (s.status !== "completed") return { ok: false, message: "The check run failed. Try again shortly." }
+    const parts = [`Checked ${s.domainsChecked} of ${ids.length} domain${ids.length === 1 ? "" : "s"}`]
+    if (s.domainsFailed) parts.push(`${s.domainsFailed} couldn't be read`)
+    if (s.timeBudgetExhausted || s.domainsChecked < ids.length) parts.push("the rest run in the next scheduled pass")
+    if (recent) parts.push(`${recent} skipped (checked under a minute ago)`)
+    if (paused) parts.push(`${paused} paused`)
+    return { ok: !s.domainsFailed, message: parts.join(" · ") + "." }
   } catch (err) {
     return failure(err, "The check failed.")
   }
