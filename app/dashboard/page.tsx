@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { AlertTriangle, CalendarClock, Globe, ShieldCheck, ShieldPlus } from "lucide-react"
-import { AddDomainForm } from "@/components/monitoring/controls"
+import { AddDomainForm, RunAllButton } from "@/components/monitoring/controls"
 import { DomainList, byUrgency } from "@/components/monitoring/domain-list"
 import { Button } from "@/components/ui/button"
 import { DaysLeft, PageHeader, Panel, StatTile } from "@/components/monitoring/ui"
@@ -10,9 +10,11 @@ import { formatDate } from "@/lib/admin/format"
 import { isValidDomain, normalizeDomain } from "@/lib/domain"
 import { getDb } from "@/lib/db/client"
 import { siteConfig } from "@/lib/site-config"
-import { addMyDomain, checkMyDomain } from "./actions"
+import { addMyDomain, checkAllMyDomains, checkMyDomain } from "./actions"
 
 export const metadata = { title: "Domains" }
+// "Check all" runs certificate checks inside a server action on this page.
+export const maxDuration = 60
 
 const ATTENTION = new Set(["expiring", "expired", "invalid", "error"])
 
@@ -106,7 +108,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         )}
       </Panel>
 
-      <Panel title="Domains" description={domains.length ? `${domains.length} monitored · sorted by urgency` : undefined} className="mt-6" flush>
+      <Panel
+        title="Domains"
+        description={domains.length ? `${domains.length} monitored · sorted by urgency` : undefined}
+        actions={domains.length > 1 ? <RunAllButton action={checkAllMyDomains} label="Check all" pendingLabel="Checking all…" variant="outline" /> : undefined}
+        className="mt-6"
+        flush
+      >
         <DomainList
           domains={domains}
           basePath="/dashboard/domains"

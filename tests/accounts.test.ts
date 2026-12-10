@@ -19,6 +19,7 @@ import {
   getUserDomain,
   isAdminAccount,
   listUserDomains,
+  markAllUserDomainsDue,
   markUserDomainDue,
   removeUserDomain,
   setUserDisabled,
@@ -36,6 +37,7 @@ import { type TestDb, createTestDb } from "./helpers/db"
 const NOW = new Date(Date.UTC(2026, 11, 6, 12, 0, 0))
 const later = (ms: number) => new Date(NOW.getTime() + ms)
 const MIN = 60_000
+const DAY = 24 * 60 * MIN
 
 let t: TestDb
 beforeAll(async () => {
@@ -174,6 +176,22 @@ describe("customer domains", () => {
     expect(await getUserDomain(t.db, admin, others.id)).toBeNull()
     expect(domainLimitFor(admin)).toBe(Number.POSITIVE_INFINITY)
     await expect(addUserDomain(t.db, admin, { hostname: "platform.example.com" })).rejects.toThrow(/already monitored/)
+  })
+
+  it("marks all of an account's active domains due for Check all", async () => {
+    const dave = await signUp("dave@example.com")
+    const a = await addUserDomain(t.db, dave, { hostname: "a.dave.example.com" })
+    const b = await addUserDomain(t.db, dave, { hostname: "b.dave.example.com" })
+    const c = await addUserDomain(t.db, dave, { hostname: "c.dave.example.com" })
+    const other = await addUserDomain(t.db, await signUp("erin@example.com"), { hostname: "erin.example.com" })
+    await t.db.update(monitoredDomains).set({ lastCheckedAt: later(-10_000), nextCheckAt: later(DAY) }).where(eq(monitoredDomains.id, b.id))
+    await t.db.update(monitoredDomains).set({ enabled: false }).where(eq(monitoredDomains.id, c.id))
+    await t.db.update(monitoredDomains).set({ nextCheckAt: later(DAY) }).where(eq(monitoredDomains.id, other.id))
+
+    const r = await markAllUserDomainsDue(t.db, dave, NOW)
+    expect(r).toEqual({ ids: [a.id], recent: 1, paused: 1 })
+    const [o] = await t.db.select().from(monitoredDomains).where(eq(monitoredDomains.id, other.id))
+    expect(o.nextCheckAt.getTime()).toBe(later(DAY).getTime())
   })
 
   it("reads admin emails from ADMIN_EMAILS", () => {

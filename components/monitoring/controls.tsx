@@ -131,13 +131,24 @@ export function CheckNowButton({ id, action, size = "sm", label = "Check now" }:
   )
 }
 
-export function RunAllButton({ action }: { action: PlainAction }) {
+export function RunAllButton({
+  action,
+  label = "Run due checks",
+  pendingLabel = "Running…",
+  variant = "default",
+}: {
+  action: PlainAction
+  label?: string
+  pendingLabel?: string
+  variant?: "default" | "outline"
+}) {
   const [pending, start] = useTransition()
   const router = useRouter()
   return (
     <Button
       type="button"
       size="sm"
+      variant={variant}
       disabled={pending}
       className="gap-2"
       onClick={() =>
@@ -150,7 +161,7 @@ export function RunAllButton({ action }: { action: PlainAction }) {
       <Spinner show={pending}>
         <Play className="size-4" aria-hidden="true" />
       </Spinner>
-      {pending ? "Running…" : "Run due checks"}
+      {pending ? pendingLabel : label}
     </Button>
   )
 }

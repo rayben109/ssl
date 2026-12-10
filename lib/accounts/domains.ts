@@ -3,7 +3,7 @@
  * only ever touches domains whose owner_id is that user's id, except that an
  * admin (see ./admin.ts) also manages the platform domains (owner_id null).
  */
-import { and, count, eq } from "drizzle-orm"
+import { and, count, eq, inArray } from "drizzle-orm"
 import type { Db } from "@/lib/db/client"
 import { monitoredDomains, type User, users } from "@/lib/db/schema"
 import { type DomainInput, type DomainWithRecipients, ValidationError, addDomain, getDomain, listDomains, markDue, removeDomain, updateDomain } from "@/lib/monitoring/registry"
@@ -116,6 +116,19 @@ export async function markUserDomainDue(db: Db, account: Account, id: string, no
     throw new ValidationError("This domain was checked less than a minute ago.")
   }
   return markDue(db, id, now)
+}
+
+/**
+ * Makes every active domain this account manages due now ("Check all").
+ * Domains checked within the cooldown are left alone. Returns the ids marked due.
+ */
+export async function markAllUserDomainsDue(db: Db, account: Account, now = new Date()): Promise<{ ids: string[]; recent: number; paused: number }> {
+  const domains = await listUserDomains(db, account)
+  const active = domains.filter((d) => d.enabled)
+  const fresh = (d: DomainWithRecipients) => d.lastCheckedAt && now.getTime() - d.lastCheckedAt.getTime() < CHECK_NOW_COOLDOWN_MS
+  const ids = active.filter((d) => !fresh(d)).map((d) => d.id)
+  if (ids.length) await db.update(monitoredDomains).set({ nextCheckAt: now }).where(inArray(monitoredDomains.id, ids))
+  return { ids, recent: active.length - ids.length, paused: domains.length - active.length }
 }
 
 /** Deletes the account, its domains (with their history) and its sessions. Usage events are kept anonymously. */
