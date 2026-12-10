@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Activity, ExternalLink, Globe, LayoutDashboard, Users } from "lucide-react"
+import { Activity, ExternalLink, Globe, LayoutDashboard, UserRound, Users } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const ITEMS = [
@@ -39,6 +39,13 @@ export function AdminNav({ orientation = "vertical" }: { orientation?: "vertical
       >
         <ExternalLink className="size-4" aria-hidden="true" />
         Public site
+      </Link>
+      <Link
+        href="/dashboard"
+        className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <UserRound className="size-4" aria-hidden="true" />
+        My dashboard
       </Link>
     </nav>
   )

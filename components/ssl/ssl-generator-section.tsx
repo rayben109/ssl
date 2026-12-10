@@ -23,7 +23,10 @@ import {
   Link2,
   CalendarPlus,
   FileArchive,
+  BellRing,
 } from "lucide-react"
+import Link from "next/link"
+import { useAccount } from "@/hooks/use-account"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -270,11 +273,18 @@ export function SSLGeneratorSection() {
   const [orderData, setOrderData] = useState<OrderData | null>(null)
   const [verifyResults, setVerifyResults] = useState<VerifyResult[] | null>(null)
   const [generatedCerts, setGeneratedCerts] = useState<GeneratedCerts | null>(null)
+  const account = useAccount()
 
   // Resume an order that was in progress before a page refresh
   useEffect(() => {
     const pending = loadPending()
-    if (!pending) return
+    if (!pending) {
+      // Arriving from the dashboard: /ssl-generator?domain=example.com#generator
+      const params = new URLSearchParams(window.location.search)
+      const linked = normalizeDomain(params.get("domain") ?? "")
+      if (linked && isValidDomain(linked)) setDomain(linked)
+      return
+    }
     setDomain(pending.domain)
     setEmail(pending.email)
     setWildcard(pending.wildcard)
@@ -284,6 +294,11 @@ export function SSLGeneratorSection() {
     // Defer so the <Toaster /> (mounted after this component) is listening
     setTimeout(() => toast.info(`Resumed your pending order for ${pending.domain}`), 300)
   }, [])
+
+  // Signed-in customers: default the Let's Encrypt contact to their account email.
+  useEffect(() => {
+    if (account?.signedIn) setEmail((e) => e || account.email)
+  }, [account])
 
   const validateStep1 = useCallback(() => {
     const newErrors: { domain?: string; email?: string } = {}
@@ -1056,6 +1071,36 @@ export function SSLGeneratorSection() {
                       are valid for 90 days. This certificate expires on{" "}
                       <span className="font-medium text-foreground">{formatDate(generatedCerts.details.notAfter)}</span>.
                     </div>
+
+                    {orderData?.mode !== "staging" && (
+                      <div className="flex flex-col gap-3 rounded-lg border border-border/60 bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-start gap-3">
+                          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent/10">
+                            <BellRing className="size-4 text-accent" />
+                          </span>
+                          <div className="text-sm">
+                            <p className="font-medium text-foreground">Get an email before it expires</p>
+                            <p className="text-muted-foreground">
+                              {account?.signedIn
+                                ? "Add this domain to your dashboard and we'll check it daily."
+                                : "Sign in with your email (no password) and we'll check it daily for free."}
+                            </p>
+                          </div>
+                        </div>
+                        <Button asChild className="shrink-0 gap-2">
+                          <Link
+                            href={
+                              account?.signedIn
+                                ? `/dashboard?add=${encodeURIComponent(normalizeDomain(domain))}`
+                                : `/login?next=${encodeURIComponent(`/dashboard?add=${normalizeDomain(domain)}`)}`
+                            }
+                          >
+                            {account?.signedIn ? "Monitor in dashboard" : "Monitor for free"}
+                            <ArrowRight className="size-4" />
+                          </Link>
+                        </Button>
+                      </div>
+                    )}
 
                     <div className="flex flex-wrap items-center justify-center gap-3">
                       <Button variant="outline" onClick={handleRenewalReminder} className="gap-2">

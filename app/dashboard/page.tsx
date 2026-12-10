@@ -1,10 +1,13 @@
-import { AlertTriangle, CalendarClock, Globe, ShieldCheck } from "lucide-react"
+import Link from "next/link"
+import { AlertTriangle, CalendarClock, Globe, ShieldCheck, ShieldPlus } from "lucide-react"
 import { AddDomainForm } from "@/components/monitoring/controls"
 import { DomainList, byUrgency } from "@/components/monitoring/domain-list"
+import { Button } from "@/components/ui/button"
 import { DaysLeft, PageHeader, Panel, StatTile } from "@/components/monitoring/ui"
-import { domainLimitFor, listUserDomains } from "@/lib/accounts/domains"
+import { domainLimitFor, isAdminAccount, listUserDomains } from "@/lib/accounts/domains"
 import { requireUser } from "@/lib/accounts/request"
 import { formatDate } from "@/lib/admin/format"
+import { isValidDomain, normalizeDomain } from "@/lib/domain"
 import { getDb } from "@/lib/db/client"
 import { siteConfig } from "@/lib/site-config"
 import { addMyDomain, checkMyDomain } from "./actions"
@@ -13,12 +16,20 @@ export const metadata = { title: "Domains" }
 
 const ATTENTION = new Set(["expiring", "expired", "invalid", "error"])
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ add?: string }> }) {
   const user = await requireUser("/dashboard")
-  const domains = (await listUserDomains(getDb(), user.id)).sort(byUrgency)
+  const admin = isAdminAccount(user)
+  const domains = (await listUserDomains(getDb(), user)).sort(byUrgency)
   const limit = domainLimitFor(user)
-  const used = domains.length
+  // Platform domains don't count against anyone's plan.
+  const used = domains.filter((d) => d.ownerId === user.id).length
   const atLimit = used >= limit
+
+  // Arriving from the SSL generator: /dashboard?add=example.com
+  const { add } = await searchParams
+  const addHost = add ? normalizeDomain(add) : ""
+  const suggested = addHost && isValidDomain(addHost) && !domains.some((d) => d.hostname === addHost) ? addHost : undefined
+  const owners = admin ? Object.fromEntries(domains.map((d) => [d.id, d.ownerId === user.id ? "You" : "Platform"])) : undefined
 
   const active = domains.filter((d) => d.enabled)
   const healthy = active.filter((d) => d.status === "valid").length
@@ -30,11 +41,23 @@ export default async function DashboardPage() {
   return (
     <>
       <PageHeader
-        title="Your domains"
-        description="We check each certificate daily and email you before it expires."
+        title={admin ? "All domains" : "Your domains"}
+        description={
+          admin
+            ? "Platform domains and your own, checked daily. You're signed in as an admin."
+            : "We check each certificate daily and email you before it expires."
+        }
+        actions={
+          <Button asChild className="gap-2">
+            <Link href="/ssl-generator#generator">
+              <ShieldPlus className="size-4" aria-hidden="true" />
+              Generate SSL
+            </Link>
+          </Button>
+        }
       />
 
-      {used > 0 && (
+      {domains.length > 0 && (
         <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
           <StatTile label="Healthy" value={healthy} hint={`of ${active.length} active`} icon={ShieldCheck} tone={healthy ? "good" : "default"} />
           <StatTile
@@ -56,15 +79,22 @@ export default async function DashboardPage() {
       <Panel
         title="Add a domain"
         description={
-          <span className="flex items-center gap-3">
-            <span>
-              {used} of {limit} domains used
+          suggested ? (
+            <span>Your certificate for <span className="font-mono text-foreground">{suggested}</span> is issued. Add it so we email you before it expires.</span>
+          ) : admin ? (
+            "Admin account · no domain limit"
+          ) : (
+            <span className="flex items-center gap-3">
+              <span>
+                {used} of {limit} domains used
+              </span>
+              <span className="h-1.5 w-24 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                <span className={`block h-full rounded-full ${atLimit ? "bg-amber-500" : "bg-accent"}`} style={{ width: `${limit ? Math.min(100, (used / limit) * 100) : 100}%` }} />
+              </span>
             </span>
-            <span className="h-1.5 w-24 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-              <span className={`block h-full rounded-full ${atLimit ? "bg-amber-500" : "bg-accent"}`} style={{ width: `${limit ? Math.min(100, (used / limit) * 100) : 100}%` }} />
-            </span>
-          </span>
+          )
         }
+        className={suggested ? "border-accent/40 ring-1 ring-accent/20" : undefined}
       >
         {atLimit ? (
           <p className="text-sm text-muted-foreground">
@@ -72,18 +102,21 @@ export default async function DashboardPage() {
             <a href={`mailto:${siteConfig.supportEmail}`} className="font-medium text-accent hover:underline">contact us</a> for more.
           </p>
         ) : (
-          <AddDomainForm action={addMyDomain} recipientsPlaceholder={`Leave blank to use ${user.email}`} />
+          <AddDomainForm action={addMyDomain} recipientsPlaceholder={`Leave blank to use ${user.email}`} defaultHostname={suggested} />
         )}
       </Panel>
 
-      <Panel title="Domains" description={used ? `${used} monitored · sorted by urgency` : undefined} className="mt-6" flush>
+      <Panel title="Domains" description={domains.length ? `${domains.length} monitored · sorted by urgency` : undefined} className="mt-6" flush>
         <DomainList
           domains={domains}
           basePath="/dashboard/domains"
           checkAction={checkMyDomain}
+          owners={owners}
+          showGenerate
           empty={
             <span className="inline-flex items-center gap-1.5">
-              <Globe className="size-4" aria-hidden="true" /> Add your first domain above to start monitoring it.
+              <Globe className="size-4" aria-hidden="true" /> Add your first domain above, or{" "}
+              <Link href="/ssl-generator#generator" className="font-medium text-accent hover:underline">generate a free certificate</Link> first.
             </span>
           }
         />

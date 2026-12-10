@@ -1,12 +1,25 @@
 /**
  * Domain management scoped to one customer. Every function takes the user and
- * only ever touches domains whose owner_id is that user's id.
+ * only ever touches domains whose owner_id is that user's id, except that an
+ * admin (see ./admin.ts) also manages the platform domains (owner_id null).
  */
 import { and, count, eq } from "drizzle-orm"
 import type { Db } from "@/lib/db/client"
 import { monitoredDomains, type User, users } from "@/lib/db/schema"
 import { type DomainInput, type DomainWithRecipients, ValidationError, addDomain, getDomain, listDomains, markDue, removeDomain, updateDomain } from "@/lib/monitoring/registry"
+import { normalizeDomain } from "@/lib/domain"
+import { isAdminEmail } from "./admin"
 import { deleteAllSessions } from "./auth"
+
+/** A user, or just a user id (an id alone never gets admin scope). */
+export type Account = string | Pick<User, "id" | "email">
+const idOf = (a: Account) => (typeof a === "string" ? a : a.id)
+export const isAdminAccount = (a: Account) => typeof a !== "string" && isAdminEmail(a.email)
+
+/** Whether this account may see and manage the domain. */
+export function canManage(account: Account, domain: Pick<DomainWithRecipients, "ownerId">): boolean {
+  return domain.ownerId === idOf(account) || (domain.ownerId === null && isAdminAccount(account))
+}
 
 export const MAX_USER_RECIPIENTS = 5
 /** Customers can't check more often than hourly. */
@@ -19,21 +32,26 @@ export function defaultDomainLimit(env: Record<string, string | undefined> = pro
   return Number.isInteger(n) && n >= 0 ? n : 5
 }
 
-export const domainLimitFor = (user: Pick<User, "domainLimit">) => user.domainLimit ?? defaultDomainLimit()
+/** Admins have no plan limit (Infinity). */
+export const domainLimitFor = (user: Pick<User, "domainLimit"> & Partial<Pick<User, "email">>) =>
+  isAdminEmail(user.email) ? Number.POSITIVE_INFINITY : (user.domainLimit ?? defaultDomainLimit())
 
 export async function countUserDomains(db: Db, userId: string): Promise<number> {
   const [{ n }] = await db.select({ n: count() }).from(monitoredDomains).where(eq(monitoredDomains.ownerId, userId))
   return n
 }
 
-export function listUserDomains(db: Db, userId: string): Promise<DomainWithRecipients[]> {
-  return listDomains(db, { ownerId: userId })
+/** The user's domains; for an admin, the platform domains as well. */
+export async function listUserDomains(db: Db, account: Account): Promise<DomainWithRecipients[]> {
+  if (!isAdminAccount(account)) return listDomains(db, { ownerId: idOf(account) })
+  const [own, platform] = await Promise.all([listDomains(db, { ownerId: idOf(account) }), listDomains(db, { ownerId: null })])
+  return [...platform, ...own]
 }
 
-/** The domain if this user owns it, otherwise null (never reveals other users' domains). */
-export async function getUserDomain(db: Db, userId: string, id: string): Promise<DomainWithRecipients | null> {
+/** The domain if this account may manage it, otherwise null (never reveals other users' domains). */
+export async function getUserDomain(db: Db, account: Account, id: string): Promise<DomainWithRecipients | null> {
   const domain = await getDomain(db, id)
-  return domain && domain.ownerId === userId ? domain : null
+  return domain && canManage(account, domain) ? domain : null
 }
 
 function checkRecipients(list: string[] | undefined) {
@@ -62,29 +80,37 @@ export async function addUserDomain(
   // Alerts go to the account email unless the user lists other addresses.
   const recipients = input.recipients?.length ? input.recipients : [user.email]
   checkRecipients(recipients)
+  if (isAdminAccount(user)) {
+    // Admins see platform domains in their list, so don't let them add a duplicate of one.
+    const host = normalizeDomain(input.hostname ?? "")
+    const port = input.port ?? 443
+    if ((await listDomains(db, { ownerId: null })).some((d) => d.hostname === host && d.port === port)) {
+      throw new ValidationError(`${host}:${port} is already monitored`)
+    }
+  }
   return addDomain(db, { ...input, recipients, ownerId: user.id })
 }
 
 export async function updateUserDomain(
   db: Db,
-  userId: string,
+  account: Account,
   id: string,
   patch: Parameters<typeof updateDomain>[2],
 ): Promise<DomainWithRecipients | null> {
-  if (!(await getUserDomain(db, userId, id))) return null
+  if (!(await getUserDomain(db, account, id))) return null
   checkRecipients(patch.recipients)
   checkInterval(patch.checkIntervalMinutes)
   return updateDomain(db, id, patch)
 }
 
-export async function removeUserDomain(db: Db, userId: string, id: string): Promise<boolean> {
-  if (!(await getUserDomain(db, userId, id))) return false
+export async function removeUserDomain(db: Db, account: Account, id: string): Promise<boolean> {
+  if (!(await getUserDomain(db, account, id))) return false
   return removeDomain(db, id)
 }
 
 /** Makes the domain due for an immediate check. Throws if it was checked moments ago. */
-export async function markUserDomainDue(db: Db, userId: string, id: string, now = new Date()): Promise<boolean> {
-  const domain = await getUserDomain(db, userId, id)
+export async function markUserDomainDue(db: Db, account: Account, id: string, now = new Date()): Promise<boolean> {
+  const domain = await getUserDomain(db, account, id)
   if (!domain) return false
   if (domain.lastCheckedAt && now.getTime() - domain.lastCheckedAt.getTime() < CHECK_NOW_COOLDOWN_MS) {
     throw new ValidationError("This domain was checked less than a minute ago.")

@@ -10,6 +10,7 @@ import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 import { clearLoginFailures, checkPassword, loginBlockedFor, recordLoginFailure } from "@/lib/admin/session"
 import { clientKey, endSession, requireAdmin, startSession } from "@/lib/admin/guard"
+import { endUserSession } from "@/lib/accounts/request"
 import { getDb, isDatabaseConfigured } from "@/lib/db/client"
 import { createSmtpMailer, getSmtpConfig, isSmtpConfigured, mailerFromEnv } from "@/lib/email/mailer"
 import { renderTestEmail } from "@/lib/email/templates"
@@ -53,6 +54,8 @@ export async function login(_prev: ActionState, form: FormData): Promise<ActionS
 
 export async function logout(): Promise<void> {
   await endSession()
+  // Admins who came in through their customer account are signed out of that too.
+  await endUserSession()
   redirect("/admin/login")
 }
 
