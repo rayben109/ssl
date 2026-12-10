@@ -33,8 +33,20 @@ export function DomainDetail({
   settings: React.ReactNode
 }) {
   const host = domain.port === 443 ? domain.hostname : `${domain.hostname}:${domain.port}`
+  // The latest check flags servers that disagree (see SERVER_MISMATCH in lib/monitoring/run.ts).
+  const latest = checks[0]
+  const serverWarning = latest?.outcome === "success" && latest.errorCode === "SERVER_MISMATCH" ? latest.error : null
   return (
     <>
+      {serverWarning && (
+        <div role="alert" className="mb-6 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm">
+          <p className="font-medium text-amber-700 dark:text-amber-400">This domain points to more than one server</p>
+          <p className="mt-1 text-muted-foreground">
+            {serverWarning}. Visitors can land on any of them, so the soonest expiry is the one shown and alerted on. Remove
+            the old DNS record, or renew the certificate on every server.
+          </p>
+        </div>
+      )}
       {domain.lastError && domain.status === "error" && (
         <div role="alert" className="mb-6 rounded-xl border border-red-500/30 bg-red-500/5 p-4 text-sm">
           <p className="font-medium text-red-700 dark:text-red-400">The last check failed ({domain.lastErrorCode})</p>
@@ -131,7 +143,7 @@ export function DomainDetail({
                     <td className="px-5 py-3 text-right tabular-nums text-foreground">{c.daysRemaining ?? "—"}</td>
                     <td className="px-5 py-3 text-right tabular-nums text-muted-foreground">{c.durationMs} ms</td>
                     <td className="max-w-xs truncate px-5 py-3 text-xs text-muted-foreground" title={c.error ?? c.fingerprintSha256 ?? ""}>
-                      {c.error ? `${c.errorCode}: ${c.error}` : c.fingerprintSha256?.slice(0, 23) ?? ""}
+                      {c.error ? (c.outcome === "success" ? `Warning: ${c.error}` : `${c.errorCode}: ${c.error}`) : c.fingerprintSha256?.slice(0, 23) ?? ""}
                     </td>
                   </tr>
                 ))}

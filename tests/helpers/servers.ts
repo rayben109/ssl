@@ -24,10 +24,10 @@ function track(server: net.Server): RunningServer {
 }
 
 /** A real TLS server on 127.0.0.1 presenting the given certificate. */
-export async function startTlsServer(cert: string, key: string): Promise<RunningServer> {
+export async function startTlsServer(cert: string, key: string, at: { host?: string; port?: number } = {}): Promise<RunningServer> {
   const server = tls.createServer({ cert, key }, (socket) => socket.end())
   server.on("tlsClientError", () => {})
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r))
+  await new Promise<void>((r) => server.listen(at.port ?? 0, at.host ?? "127.0.0.1", r))
   return track(server)
 }
 

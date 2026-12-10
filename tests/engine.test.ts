@@ -54,6 +54,20 @@ describe("monitoring engine", () => {
     expect(history[0]).toMatchObject({ outcome: "success", status: "valid", runId: s.runId })
   })
 
+  it("keeps the servers-disagree warning on a successful check", async () => {
+    const c = clock()
+    const d = await addDomain(t.db, { hostname: "split.example" })
+    const warning = "2 servers present different certificates (a expires x, b expires y); showing the soonest"
+    const insp = fakeInspector({
+      "split.example": certResult("split.example", { validTo: new Date(c.now().getTime() + 6 * DAY), serverWarning: warning }),
+    })
+    await runMonitoring({ db: t.db, trigger: "test", inspect: insp.inspect, now: c.now, config: cfg })
+
+    const [check] = await t.db.select().from(checkResults).where(eq(checkResults.domainId, d.id))
+    expect(check).toMatchObject({ outcome: "success", errorCode: "SERVER_MISMATCH", error: warning, daysRemaining: 6 })
+    expect((await reload(d.id)).lastError).toBeNull()
+  })
+
   it("uses MONITOR_DEFAULT_INTERVAL_MINUTES for new domains unless set per domain", async () => {
     process.env.MONITOR_DEFAULT_INTERVAL_MINUTES = "360"
     try {

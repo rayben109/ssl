@@ -70,6 +70,9 @@ function toReport(r: InspectResult): SSLResult {
   if (!cert.isEcKey && cert.keyBits && cert.keyBits < 2048) {
     warnings.push(`Weak RSA key (${cert.keyBits} bits); use at least 2048 bits`)
   }
+  if (r.serverWarning) {
+    warnings.push(`This domain points to more than one server. ${r.serverWarning}. Remove the old DNS record or renew every server.`)
+  }
   if (status === "valid" && days < 30) {
     warnings.push(`Certificate expires in ${days} day${days === 1 ? "" : "s"} — renew soon`)
   }
