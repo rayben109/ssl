@@ -15,7 +15,9 @@ import {
   addUserDomain,
   countUserDomains,
   deleteAccount,
+  domainLimitFor,
   getUserDomain,
+  isAdminAccount,
   listUserDomains,
   markUserDomainDue,
   removeUserDomain,
@@ -23,6 +25,7 @@ import {
   setUserDomainLimit,
   updateUserDomain,
 } from "@/lib/accounts/domains"
+import { isAdminEmail } from "@/lib/accounts/admin"
 import { safeNext } from "@/lib/accounts/request"
 import { recordUsage } from "@/lib/accounts/usage"
 import { fillDays, listUsersWithStats, platformStats } from "@/lib/admin/analytics"
@@ -152,6 +155,32 @@ describe("customer domains", () => {
 
     // Two customers can monitor the same hostname independently.
     await expect(addUserDomain(t.db, bob, { hostname: "alice.example.com" })).resolves.toBeTruthy()
+  })
+
+  it("lets admin accounts manage platform domains next to their own", async () => {
+    const admin = await signUp("codeeitright@gmail.com")
+    const carol = await signUp("carol@example.com")
+    const platform = await addDomain(t.db, { hostname: "platform.example.com" })
+    const own = await addUserDomain(t.db, admin, { hostname: "admin-own.example.com" })
+    const others = await addUserDomain(t.db, carol, { hostname: "carol.example.com" })
+
+    expect(isAdminAccount(admin)).toBe(true)
+    expect(isAdminAccount(admin.id)).toBe(false)
+    const ids = (await listUserDomains(t.db, admin)).map((d) => d.id)
+    expect(ids).toEqual(expect.arrayContaining([platform.id, own.id]))
+    expect(ids).not.toContain(others.id)
+    expect(await getUserDomain(t.db, admin, platform.id)).not.toBeNull()
+    expect(await getUserDomain(t.db, carol, platform.id)).toBeNull()
+    expect(await getUserDomain(t.db, admin, others.id)).toBeNull()
+    expect(domainLimitFor(admin)).toBe(Number.POSITIVE_INFINITY)
+    await expect(addUserDomain(t.db, admin, { hostname: "platform.example.com" })).rejects.toThrow(/already monitored/)
+  })
+
+  it("reads admin emails from ADMIN_EMAILS", () => {
+    expect(isAdminEmail("CodeeitRight@gmail.com", {})).toBe(true)
+    expect(isAdminEmail("codeeitright@gmail.com", { ADMIN_EMAILS: "" })).toBe(false)
+    expect(isAdminEmail("ops@example.com", { ADMIN_EMAILS: "a@x.com, ops@example.com" })).toBe(true)
+    expect(isAdminEmail(null)).toBe(false)
   })
 
   it("enforces the plan limit, recipient cap and minimum interval", async () => {

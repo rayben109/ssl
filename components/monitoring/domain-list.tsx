@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { ShieldPlus } from "lucide-react"
 import { CheckNowButton } from "@/components/monitoring/controls"
 import { StatusBadge } from "@/components/monitoring/status-badge"
 import { DaysLeft, EmptyState } from "@/components/monitoring/ui"
@@ -15,12 +16,36 @@ export function byUrgency(a: DomainWithRecipients, b: DomainWithRecipients) {
 
 const hostOf = (d: DomainWithRecipients) => (d.port === 443 ? d.hostname : `${d.hostname}:${d.port}`)
 
+const NEEDS_CERT = new Set(["expiring", "expired", "invalid"])
+
+/** Link into the public SSL generator with the domain filled in. */
+export const generatorHref = (hostname: string) => `/ssl-generator?domain=${encodeURIComponent(hostname)}#generator`
+
+function GenerateLink({ d }: { d: DomainWithRecipients }) {
+  const urgent = d.enabled && NEEDS_CERT.has(d.status)
+  return (
+    <Link
+      href={generatorHref(d.hostname)}
+      title={`Generate a free SSL certificate for ${d.hostname}`}
+      className={
+        urgent
+          ? "inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-foreground hover:bg-accent/90"
+          : "inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-3 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+      }
+    >
+      <ShieldPlus className="size-3.5" aria-hidden="true" />
+      {urgent ? "Renew" : "Generate SSL"}
+    </Link>
+  )
+}
+
 /** Domains as a table on md+ and as cards below; shared by both dashboards. */
 export function DomainList({
   domains,
   basePath,
   checkAction,
   owners,
+  showGenerate,
   empty,
 }: {
   domains: DomainWithRecipients[]
@@ -28,6 +53,8 @@ export function DomainList({
   checkAction: IdAction
   /** domain id -> owner email; shows an Owner column when given. */
   owners?: Record<string, string>
+  /** Adds a "Generate SSL" / "Renew" link to the public generator on each row. */
+  showGenerate?: boolean
   empty: React.ReactNode
 }) {
   return (
@@ -79,7 +106,10 @@ export function DomainList({
                         {!d.notifyEnabled ? "Off" : d.recipients.length ? `${d.recipients.length} recipient${d.recipients.length === 1 ? "" : "s"}` : <span className="text-amber-600 dark:text-amber-400">No recipients</span>}
                       </td>
                       <td className="px-5 py-4 text-right">
-                        <CheckNowButton id={d.id} action={checkAction} />
+                        <div className="flex items-center justify-end gap-2">
+                          {showGenerate && <GenerateLink d={d} />}
+                          <CheckNowButton id={d.id} action={checkAction} />
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -111,7 +141,10 @@ export function DomainList({
                     <dt className="text-muted-foreground">Alerts</dt>
                     <dd className="text-right text-muted-foreground">{!d.notifyEnabled ? "Off" : `${d.recipients.length} recipient${d.recipients.length === 1 ? "" : "s"}`}</dd>
                   </dl>
-                  <CheckNowButton id={d.id} action={checkAction} />
+                  <div className="flex flex-wrap gap-2">
+                    <CheckNowButton id={d.id} action={checkAction} />
+                    {showGenerate && <GenerateLink d={d} />}
+                  </div>
                 </li>
               ))}
             </ul>

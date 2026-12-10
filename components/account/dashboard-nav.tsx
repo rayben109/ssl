@@ -7,14 +7,18 @@ import { cn } from "@/lib/utils"
 const ITEMS = [
   { href: "/dashboard", label: "Domains", match: (p: string) => p === "/dashboard" || p.startsWith("/dashboard/domains") },
   { href: "/dashboard/account", label: "Account", match: (p: string) => p.startsWith("/dashboard/account") },
-  { href: "/ssl-generator", label: "Tools", match: () => false },
+  { href: "/ssl-generator#generator", label: "Generate SSL", match: () => false },
+  { href: "/ssl-generator#checker", label: "SSL Checker", match: () => false },
 ]
 
-export function DashboardNav() {
+const ADMIN = { href: "/admin", label: "Admin", match: () => false }
+
+export function DashboardNav({ isAdmin = false }: { isAdmin?: boolean }) {
   const pathname = usePathname()
+  const items = isAdmin ? [...ITEMS, ADMIN] : ITEMS
   return (
-    <nav aria-label="Dashboard" className="flex gap-1">
-      {ITEMS.map(({ href, label, match }) => {
+    <nav aria-label="Dashboard" className="-mx-1 flex min-w-0 gap-1 overflow-x-auto px-1">
+      {items.map(({ href, label, match }) => {
         const active = match(pathname)
         return (
           <Link
@@ -22,7 +26,7 @@ export function DashboardNav() {
             href={href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "rounded-lg px-3 py-1.5 text-sm transition-colors",
+              "shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm transition-colors",
               active ? "bg-accent/10 font-medium text-accent" : "text-muted-foreground hover:bg-muted hover:text-foreground",
             )}
           >

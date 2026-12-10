@@ -1,4 +1,5 @@
 import Image from "next/image"
+import Link from "next/link"
 import { redirect } from "next/navigation"
 import { ShieldCheck } from "lucide-react"
 import { isAdmin } from "@/lib/admin/guard"
@@ -31,6 +32,11 @@ export default async function LoginPage() {
           ) : (
             <LoginForm />
           )}
+          <div className="mt-5 border-t border-border pt-5 text-center text-sm">
+            <Link href="/login?next=/admin" className="font-medium text-accent hover:underline">
+              Sign in with your admin email instead
+            </Link>
+          </div>
         </div>
         <p className="mt-6 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
           <ShieldCheck className="size-3.5" aria-hidden="true" />

@@ -4,16 +4,19 @@ import { useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { motion } from "framer-motion"
-import { Menu, X, Shield, Moon, Sun } from "lucide-react"
+import { Menu, X, Shield, Moon, Sun, LayoutDashboard } from "lucide-react"
 import { useTheme } from "next-themes"
 import { Button } from "@/components/ui/button"
 import { siteConfig } from "@/lib/site-config"
+import { useAccount } from "@/hooks/use-account"
 
 const [brandFirst, ...brandRest] = siteConfig.name.split(" ")
 
 export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const { theme, setTheme } = useTheme()
+  const account = useAccount()
+  const signedIn = account?.signedIn === true
 
   return (
     <motion.header
@@ -63,7 +66,14 @@ export function Navbar() {
           </Button>
           {/* /login sends people who are already signed in straight to their dashboard. */}
           <Button variant="ghost" size="sm" className="hidden md:inline-flex" asChild>
-            <Link href="/login">Sign in</Link>
+            {signedIn ? (
+              <Link href="/dashboard">
+                <LayoutDashboard className="mr-1.5 size-4" />
+                Dashboard
+              </Link>
+            ) : (
+              <Link href="/login">Sign in</Link>
+            )}
           </Button>
           <Button size="sm" className="hidden md:inline-flex" asChild>
             <Link href="/ssl-generator#generator">
@@ -103,8 +113,8 @@ export function Navbar() {
             <Link href="/ssl-generator#guides" onClick={() => setMobileOpen(false)} className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
               Guides
             </Link>
-            <Link href="/login" onClick={() => setMobileOpen(false)} className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
-              Sign in
+            <Link href={signedIn ? "/dashboard" : "/login"} onClick={() => setMobileOpen(false)} className="rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
+              {signedIn ? "Dashboard" : "Sign in"}
             </Link>
             <Button size="sm" className="mt-2" asChild>
               <Link href="/ssl-generator#generator" onClick={() => setMobileOpen(false)}>

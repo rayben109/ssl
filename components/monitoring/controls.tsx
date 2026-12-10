@@ -64,7 +64,16 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
   )
 }
 
-export function AddDomainForm({ action: serverAction, recipientsPlaceholder = "ops@example.com, cto@example.com" }: { action: FormAction; recipientsPlaceholder?: string }) {
+export function AddDomainForm({
+  action: serverAction,
+  recipientsPlaceholder = "ops@example.com, cto@example.com",
+  defaultHostname,
+}: {
+  action: FormAction
+  recipientsPlaceholder?: string
+  /** Prefills the domain, e.g. when arriving from the SSL generator. */
+  defaultHostname?: string
+}) {
   const [state, action, pending] = useActionState(serverAction, null)
   const [key, setKey] = useState(0)
   useAnnounce(state)
@@ -76,7 +85,7 @@ export function AddDomainForm({ action: serverAction, recipientsPlaceholder = "o
   return (
     <form key={key} onSubmit={keepValues(action)} className="grid gap-4 sm:grid-cols-[2fr_1fr] lg:grid-cols-[2fr_90px_2fr_1fr_auto] lg:items-end">
       <Field id="add-hostname" label="Domain">
-        <Input id="add-hostname" name="hostname" placeholder="example.com" required autoComplete="off" spellCheck={false} />
+        <Input id="add-hostname" name="hostname" placeholder="example.com" required autoComplete="off" spellCheck={false} defaultValue={key === 0 ? defaultHostname : undefined} autoFocus={Boolean(defaultHostname) && key === 0} />
       </Field>
       <Field id="add-port" label="Port">
         <Input id="add-port" name="port" inputMode="numeric" placeholder="443" />

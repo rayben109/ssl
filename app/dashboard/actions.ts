@@ -63,7 +63,7 @@ export async function updateMyDomain(_prev: ActionState, form: FormData): Promis
   if (!UUID.test(id)) return { ok: false, message: "Unknown domain." }
   try {
     const interval = str(form, "checkIntervalMinutes")
-    const updated = await updateUserDomain(getDb(), user.id, id, {
+    const updated = await updateUserDomain(getDb(), user, id, {
       label: str(form, "label") || null,
       recipients: parseEmails(str(form, "recipients")),
       notifyThresholds: parseThresholds(str(form, "thresholds")),
@@ -84,7 +84,7 @@ export async function checkMyDomain(id: string): Promise<ActionState> {
   if (!isDatabaseConfigured()) return unavailable
   if (!UUID.test(id)) return { ok: false, message: "Unknown domain." }
   try {
-    if (!(await markUserDomainDue(getDb(), user.id, id))) return { ok: false, message: "Domain not found." }
+    if (!(await markUserDomainDue(getDb(), user, id))) return { ok: false, message: "Domain not found." }
     const summary = await checkOne(id)
     refresh(id)
     if (summary.status !== "completed" || !summary.domainsChecked) return { ok: false, message: "The check couldn't run. Try again shortly." }
@@ -101,7 +101,7 @@ export async function removeMyDomain(id: string): Promise<ActionState> {
   if (!isDatabaseConfigured()) return unavailable
   if (!UUID.test(id)) return { ok: false, message: "Unknown domain." }
   try {
-    const removed = await removeUserDomain(getDb(), user.id, id)
+    const removed = await removeUserDomain(getDb(), user, id)
     refresh()
     return removed ? { ok: true, message: "Domain removed." } : { ok: false, message: "Domain not found." }
   } catch (err) {

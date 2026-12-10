@@ -1,11 +1,16 @@
 /** Request-bound session helpers (Next.js cookies/headers); server-side only. */
 import { cookies, headers } from "next/headers"
 import { redirect } from "next/navigation"
+import { isAdminEmail } from "@/lib/accounts/admin"
+import { getCurrentUser } from "@/lib/accounts/request"
 import { SESSION_COOKIE, SESSION_TTL_MS, createSessionToken, verifySessionToken } from "./session"
 
+/** Admin password session, or a signed-in customer whose email is in ADMIN_EMAILS. */
 export async function isAdmin(): Promise<boolean> {
   const jar = await cookies()
-  return verifySessionToken(jar.get(SESSION_COOKIE)?.value)
+  if (verifySessionToken(jar.get(SESSION_COOKIE)?.value)) return true
+  const user = await getCurrentUser()
+  return isAdminEmail(user?.email)
 }
 
 /** Call at the top of every admin page and server action. */

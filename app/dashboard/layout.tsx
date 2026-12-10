@@ -3,6 +3,7 @@ import Link from "next/link"
 import { LogOut } from "lucide-react"
 import { DashboardNav } from "@/components/account/dashboard-nav"
 import { Button } from "@/components/ui/button"
+import { isAdminEmail } from "@/lib/accounts/admin"
 import { requireUser } from "@/lib/accounts/request"
 import { siteConfig } from "@/lib/site-config"
 import { signOut } from "./actions"
@@ -23,7 +24,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <Image src={siteConfig.logo} alt="" width={28} height={28} className="rounded-full" />
             <span className="hidden text-sm font-semibold text-foreground sm:inline">{siteConfig.name}</span>
           </Link>
-          <DashboardNav />
+          <DashboardNav isAdmin={isAdminEmail(user.email)} />
           <div className="ml-auto flex min-w-0 items-center gap-2">
             <span className="hidden truncate text-sm text-muted-foreground md:inline" title={user.email}>
               {user.email}
