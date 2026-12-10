@@ -162,3 +162,67 @@ describe("SSRF protection", () => {
     expect(r.ipAddress).toBe("127.0.0.1")
   })
 })
+
+describe("inspectCertificate — domains served by several servers", () => {
+  // Two servers on the same port but different loopback addresses, like a
+  // domain with two A records pointing at an old and a new host.
+  const twoServers: LookupFn = async () => [
+    { address: "127.0.0.1", family: 4 },
+    { address: "127.0.0.2", family: 4 },
+  ]
+  const allowBoth = (ip: string) => ip === "127.0.0.1" || ip === "127.0.0.2"
+  const multi = (port: number) => ({ port, lookup: twoServers, addressPolicy: allowBoth, ca: ca.pem, timeoutMs: 5_000 })
+
+  it("checks every address and reports the soonest expiry, with a warning", async () => {
+    const now = Date.now()
+    const later = createLeaf(ca, { commonName: HOST, notAfter: new Date(now + 60 * DAY) })
+    const sooner = createLeaf(ca, { commonName: HOST, notAfter: new Date(now + 6 * DAY) })
+    const a = await startTlsServer(later.cert, later.key)
+    const b = await startTlsServer(sooner.cert, sooner.key, { host: "127.0.0.2", port: a.port })
+    servers.push(a, b)
+
+    const r = await inspectCertificate(HOST, multi(a.port))
+    if (!r.ok) throw new Error(r.message)
+    expect(r.ipAddress).toBe("127.0.0.2")
+    expect(Math.round((r.certificate.validTo.getTime() - now) / DAY)).toBe(6)
+    expect(r.servers.map((s) => s.ipAddress)).toEqual(["127.0.0.1", "127.0.0.2"])
+    expect(r.serverWarning).toMatch(/2 servers present different certificates/)
+  })
+
+  it("reports success from the reachable server and warns about the other", async () => {
+    const v = createLeaf(ca, { commonName: HOST, notAfter: new Date(Date.now() + 60 * DAY) })
+    const only = await startTlsServer(v.cert, v.key)
+    servers.push(only)
+
+    const r = await inspectCertificate(HOST, multi(only.port))
+    if (!r.ok) throw new Error(r.message)
+    expect(r.ipAddress).toBe("127.0.0.1")
+    expect(r.serverWarning).toMatch(/1 of 2 servers could not be checked \(127\.0\.0\.2/)
+  })
+
+  it("has no warning when every server presents the same certificate", async () => {
+    const same = createLeaf(ca, { commonName: HOST, notAfter: new Date(Date.now() + 60 * DAY) })
+    const a = await startTlsServer(same.cert, same.key)
+    const b = await startTlsServer(same.cert, same.key, { host: "127.0.0.2", port: a.port })
+    servers.push(a, b)
+
+    const r = await inspectCertificate(HOST, multi(a.port))
+    if (!r.ok) throw new Error(r.message)
+    expect(r.servers).toHaveLength(2)
+    expect(r.serverWarning).toBeUndefined()
+  })
+
+  it("prefers a broken certificate over a later expiry", async () => {
+    const now = Date.now()
+    const good = createLeaf(ca, { commonName: HOST, notAfter: new Date(now + 10 * DAY) })
+    const wrongName = createLeaf(ca, { commonName: "other.example", notAfter: new Date(now + 80 * DAY) })
+    const a = await startTlsServer(good.cert, good.key)
+    const b = await startTlsServer(wrongName.cert, wrongName.key, { host: "127.0.0.2", port: a.port })
+    servers.push(a, b)
+
+    const r = await inspectCertificate(HOST, multi(a.port))
+    if (!r.ok) throw new Error(r.message)
+    expect(r.hostnameMatch).toBe(false)
+    expect(r.ipAddress).toBe("127.0.0.2")
+  })
+})

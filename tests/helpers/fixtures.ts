@@ -20,8 +20,9 @@ export function clock(start = new Date("2027-01-01T06:00:00Z")) {
 
 export function certResult(
   hostname: string,
-  opts: { validTo: Date; fingerprint?: string; issuer?: string; chainTrusted?: boolean; hostnameMatch?: boolean },
+  opts: { validTo: Date; fingerprint?: string; issuer?: string; chainTrusted?: boolean; hostnameMatch?: boolean; serverWarning?: string },
 ): InspectSuccess {
+  const fingerprintSha256 = opts.fingerprint ?? "AA:" + hostname.length.toString(16).padStart(2, "0")
   return {
     ok: true,
     hostname,
@@ -34,7 +35,7 @@ export function certResult(
       subject: hostname,
       issuer: opts.issuer ?? "Let's Encrypt",
       serialNumber: "01",
-      fingerprintSha256: opts.fingerprint ?? "AA:" + hostname.length.toString(16).padStart(2, "0"),
+      fingerprintSha256,
       validFrom: new Date(opts.validTo.getTime() - 90 * DAY),
       validTo: opts.validTo,
       subjectAlternativeNames: [hostname],
@@ -44,6 +45,8 @@ export function certResult(
       isEcKey: false,
     },
     durationMs: 5,
+    servers: [{ ipAddress: "93.184.215.14", ok: true, validTo: opts.validTo, fingerprintSha256 }],
+    ...(opts.serverWarning ? { serverWarning: opts.serverWarning } : {}),
   }
 }
 

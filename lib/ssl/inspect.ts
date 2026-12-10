@@ -8,6 +8,10 @@
  *   to the hostname, so a DNS-rebinding answer can't redirect the socket.
  * - A hard deadline covers connect + handshake; the socket is always destroyed.
  * - Only the leaf certificate is materialised (no full chain), keeping memory small.
+ * - A domain can point at several servers (e.g. two A records during a host
+ *   move), and visitors land on any of them. Every IPv4 address (IPv6 only
+ *   when there is no IPv4) is checked in parallel and the WORST certificate is
+ *   reported, so an old server can't hide an expiry behind a newer one.
  */
 import { X509Certificate } from "node:crypto"
 import { lookup as dnsLookup } from "node:dns/promises"
@@ -36,6 +40,16 @@ export interface CertificateInfo {
   isEcKey: boolean
 }
 
+/** What one server address presented. */
+export interface ServerResult {
+  ipAddress: string
+  ok: boolean
+  validTo?: Date
+  fingerprintSha256?: string
+  /** Error message when the handshake failed. */
+  error?: string
+}
+
 export interface InspectSuccess {
   ok: true
   hostname: string
@@ -49,6 +63,13 @@ export interface InspectSuccess {
   authorizationError?: string
   certificate: CertificateInfo
   durationMs: number
+  /** Every address that was checked (the reported result is the worst of them). */
+  servers: ServerResult[]
+  /**
+   * Set when the servers disagree: different certificates, or some couldn't be
+   * reached. Human-readable, e.g. "2 servers present different certificates: …".
+   */
+  serverWarning?: string
 }
 
 export interface InspectFailure {
@@ -78,6 +99,9 @@ export interface InspectOptions {
 }
 
 const defaultLookup: LookupFn = (hostname) => dnsLookup(hostname, { all: true, verbatim: true })
+
+/** Most addresses checked per domain. */
+export const MAX_SERVERS = 4
 
 function pickName(field: unknown): string {
   if (!field || typeof field !== "object") return "Unknown"
@@ -131,21 +155,79 @@ export async function inspectCertificate(
   if (disallowed) {
     return fail("BLOCKED_ADDRESS", "Domain resolves to a private or reserved address")
   }
-  const target = addresses.find((a) => a.family === 4) ?? addresses[0]
+  // Serverless platforms usually have no IPv6 route, so IPv6 is only used when
+  // the domain has no IPv4 address at all.
+  const v4 = addresses.filter((a) => a.family === 4)
+  const targets = [...new Set((v4.length ? v4 : addresses).map((a) => a.address))].slice(0, MAX_SERVERS)
 
-  // 3. TLS handshake against the vetted IP
+  // 3. TLS handshake against every vetted IP, in parallel, sharing one deadline
   const remaining = Math.max(1, timeoutMs - (Date.now() - started))
-  return new Promise<InspectResult>((resolve) => {
+  const results = await Promise.all(
+    targets.map((ip) => handshake({ hostname, port, ip, remainingMs: remaining, timeoutMs, ca: options.ca, fail })),
+  )
+  return combine(results, Date.now() - started)
+}
+
+/** Worst first: broken certificates, then the one that expires soonest. */
+function severity(r: Omit<InspectSuccess, "servers" | "durationMs">): number {
+  const broken = !r.chainTrusted || !r.hostnameMatch
+  return (broken ? 0 : 1e15) + r.certificate.validTo.getTime()
+}
+
+function combine(results: (Omit<InspectSuccess, "servers" | "durationMs"> | InspectFailure)[], durationMs: number): InspectResult {
+  const ok = results.filter((r): r is Omit<InspectSuccess, "servers" | "durationMs"> => r.ok)
+  if (!ok.length) return { ...(results[0] as InspectFailure), durationMs }
+
+  const worst = ok.reduce((a, b) => (severity(b) < severity(a) ? b : a))
+  const servers: ServerResult[] = results.map((r) =>
+    r.ok
+      ? { ipAddress: r.ipAddress, ok: true, validTo: r.certificate.validTo, fingerprintSha256: r.certificate.fingerprintSha256 }
+      : { ipAddress: r.ipAddress ?? "unknown", ok: false, error: r.message },
+  )
+
+  const notes: string[] = []
+  const fingerprints = new Set(ok.map((r) => r.certificate.fingerprintSha256))
+  if (fingerprints.size > 1) {
+    const day = (d: Date) => d.toISOString().slice(0, 10)
+    const list = ok.map((r) => `${r.ipAddress} expires ${day(r.certificate.validTo)}`).join(", ")
+    notes.push(`${ok.length} servers present different certificates (${list}); showing the soonest`)
+  }
+  const failed = servers.filter((x) => !x.ok)
+  if (failed.length) {
+    notes.push(`${failed.length} of ${servers.length} servers could not be checked (${failed.map((f) => `${f.ipAddress}: ${f.error}`).join("; ")})`)
+  }
+
+  return { ...worst, durationMs, servers, ...(notes.length ? { serverWarning: notes.join(". ") } : {}) }
+}
+
+function handshake({
+  hostname,
+  port,
+  ip,
+  remainingMs,
+  timeoutMs,
+  ca,
+  fail,
+}: {
+  hostname: string
+  port: number
+  ip: string
+  remainingMs: number
+  timeoutMs: number
+  ca?: string | string[]
+  fail: (code: InspectErrorCode, message: string, ipAddress?: string) => InspectFailure
+}): Promise<Omit<InspectSuccess, "servers" | "durationMs"> | InspectFailure> {
+  return new Promise((resolve) => {
     let settled = false
     const socket = tls.connect({
-      host: target.address,
+      host: ip,
       port,
       servername: hostname,
       rejectUnauthorized: false,
-      ca: options.ca,
+      ca,
     })
 
-    const finish = (result: InspectResult) => {
+    const finish = (result: Omit<InspectSuccess, "servers" | "durationMs"> | InspectFailure) => {
       if (settled) return
       settled = true
       clearTimeout(deadline)
@@ -153,15 +235,12 @@ export async function inspectCertificate(
       resolve(result)
     }
 
-    const deadline = setTimeout(
-      () => finish(fail("TIMEOUT", `TLS connection timed out after ${timeoutMs}ms`, target.address)),
-      remaining,
-    )
+    const deadline = setTimeout(() => finish(fail("TIMEOUT", `TLS connection timed out after ${timeoutMs}ms`, ip)), remainingMs)
 
     socket.once("secureConnect", () => {
       const cert = socket.getPeerCertificate(false)
       if (!cert || Object.keys(cert).length === 0 || !cert.valid_to) {
-        return finish(fail("NO_CERTIFICATE", "Server presented no certificate", target.address))
+        return finish(fail("NO_CERTIFICATE", "Server presented no certificate", ip))
       }
 
       const authErr = socket.authorizationError ? String(socket.authorizationError) : undefined
@@ -187,7 +266,7 @@ export async function inspectCertificate(
         ok: true,
         hostname,
         port,
-        ipAddress: target.address,
+        ipAddress: ip,
         tlsVersion: socket.getProtocol() || "Unknown",
         chainTrusted,
         hostnameMatch,
@@ -205,17 +284,16 @@ export async function inspectCertificate(
           keyBits: cert.bits,
           isEcKey,
         },
-        durationMs: Date.now() - started,
       })
     })
 
     socket.once("error", (err: NodeJS.ErrnoException) => {
       const connectionCodes = ["ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH", "EPIPE", "ETIMEDOUT"]
       const code = err.code && connectionCodes.includes(err.code) ? "CONNECTION_FAILED" : "TLS_ERROR"
-      finish(fail(code, err.code ? `${err.code}: ${err.message}` : err.message, target.address))
+      finish(fail(code, err.code ? `${err.code}: ${err.message}` : err.message, ip))
     })
     socket.once("close", () => {
-      finish(fail("CONNECTION_FAILED", "Connection closed before the TLS handshake completed", target.address))
+      finish(fail("CONNECTION_FAILED", "Connection closed before the TLS handshake completed", ip))
     })
   })
 }

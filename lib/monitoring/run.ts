@@ -19,6 +19,9 @@ import { currentThreshold, statusFor } from "./thresholds"
 
 export type InspectFn = (hostname: string, port: number, timeoutMs: number) => Promise<InspectResult>
 
+/** check_results.error_code on a successful check whose servers disagree. */
+export const SERVER_MISMATCH = "SERVER_MISMATCH"
+
 export interface RunOptions {
   db: Db
   trigger: "cron" | "manual" | "cli" | "test"
@@ -324,7 +327,11 @@ async function checkDomain(
     validTo: cert.validTo,
     daysRemaining,
     ipAddress: result.ipAddress,
+    // A successful check can still carry a warning: the domain's servers disagree.
+    errorCode: result.serverWarning ? SERVER_MISMATCH : null,
+    error: result.serverWarning ?? null,
   })
+  if (result.serverWarning) log.warn("check.server_mismatch", { warning: result.serverWarning })
 
   const renewed = Boolean(domain.fingerprintSha256 && domain.fingerprintSha256 !== cert.fingerprintSha256)
   log.info("check.success", {
